@@ -13,6 +13,11 @@ import com.chemlab.model.User;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JScrollPane;
+import javax.swing.KeyStroke;
+import javax.swing.WindowConstants;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -22,6 +27,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.swing.ListSelectionModel;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
@@ -29,6 +35,9 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Dialog;
+import java.awt.Insets;
+import java.awt.Window;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -152,9 +161,24 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         catalogTable.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent event) {
-                if (event.getClickCount() == 2) {
-                    addSelectedToCart();
+                if (event.getClickCount() != 2) {
+                    return;
                 }
+                int viewRow = catalogTable.rowAtPoint(event.getPoint());
+                if (viewRow < 0) {
+                    return;
+                }
+                int modelRow = catalogTable.convertRowIndexToModel(viewRow);
+                Object idValue = catalogModel.getValueAt(modelRow, 0);
+                if (!(idValue instanceof Integer compositeId)) {
+                    return;
+                }
+                CatalogEntry entry = catalogById.get(compositeId);
+                if (entry == null) {
+                    return;
+                }
+                Window owner = SwingUtilities.getWindowAncestor(catalogTable);
+                BorrowPanel.showItemDetails(owner, entry.apparatus(), entry.itemId());
             }
         });
 
@@ -666,5 +690,170 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         CartLine asCartLine(BigDecimal quantity) {
             return new CartLine(itemType, itemId, name, unit, quantity, available);
         }
+    }
+
+    public static void showItemDetails(Window owner, boolean apparatus, int itemId) {
+        try {
+            JDialog dialog = new JDialog(owner, "Item details", Dialog.ModalityType.APPLICATION_MODAL);
+            dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+            dialog.setResizable(true);
+
+            JPanel content = new JPanel(new BorderLayout(0, 14));
+            content.setBackground(Ui.SURFACE);
+            content.setBorder(BorderFactory.createEmptyBorder(20, 24, 18, 24));
+
+            if (apparatus) {
+                ApparatusItem item = ApparatusDao.findById(itemId);
+                if (item == null) {
+                    Ui.error(owner, "That item could not be found.");
+                    return;
+                }
+                String availability = item.lockoutReason() == null ? "Available" : item.lockoutReason();
+                JPanel header = new JPanel(new BorderLayout(0, 4));
+                header.setOpaque(false);
+                JLabel title = new JLabel(item.name());
+                title.setFont(Ui.font(Font.BOLD, 17f));
+                title.setForeground(Ui.TEXT);
+                JLabel subtitle = new JLabel("Apparatus  |  ID " + item.id()
+                        + (item.category() == null || item.category().isBlank() ? "" : "  |  " + item.category()));
+                subtitle.setFont(Ui.font(Font.PLAIN, 12f));
+                subtitle.setForeground(Ui.MUTED);
+                header.add(title, BorderLayout.NORTH);
+                header.add(subtitle, BorderLayout.CENTER);
+                content.add(header, BorderLayout.NORTH);
+
+                JPanel form = new JPanel(new GridBagLayout());
+                form.setOpaque(false);
+                GridBagConstraints gbc = new GridBagConstraints();
+                gbc.insets = new Insets(6, 0, 6, 16);
+                gbc.anchor = GridBagConstraints.NORTHWEST;
+                gbc.fill = GridBagConstraints.HORIZONTAL;
+                int row = 0;
+                row = addSection(form, gbc, row, "Item information");
+                row = addRow(form, gbc, row, "Item ID", String.valueOf(item.id()));
+                row = addRow(form, gbc, row, "Item name", item.name());
+                row = addRow(form, gbc, row, "Category",
+                        item.category() == null || item.category().isBlank() ? "-" : item.category());
+                row = addRow(form, gbc, row, "Description",
+                        item.description() == null || item.description().isBlank() ? "-" : item.description());
+                row = addRow(form, gbc, row, "Capacity",
+                        item.capacity() == null || item.capacity().isBlank() ? "-" : item.capacity());
+                row = addRow(form, gbc, row, "Condition", item.condition().label());
+                row = addRow(form, gbc, row, "Borrowing availability", availability);
+                row = addSection(form, gbc, row, "Quantities");
+                row = addRow(form, gbc, row, "Total quantity", String.valueOf(item.total()));
+                row = addRow(form, gbc, row, "Available quantity", String.valueOf(item.available()));
+                row = addRow(form, gbc, row, "Borrowed quantity", String.valueOf(item.borrowed()));
+                row = addRow(form, gbc, row, "Unavailable quantity", String.valueOf(item.unavailable()));
+                row = addSection(form, gbc, row, "Status");
+                row = addRow(form, gbc, row, "Archived", item.archived() ? "Yes" : "No");
+
+                JScrollPane scroll = Ui.scroll(form);
+                scroll.setPreferredSize(new Dimension(560, Math.min(520, Math.max(220, row * 26))));
+                content.add(scroll, BorderLayout.CENTER);
+            } else {
+                Reagent item = ReagentDao.findById(itemId);
+                if (item == null) {
+                    Ui.error(owner, "That item could not be found.");
+                    return;
+                }
+                JPanel header = new JPanel(new BorderLayout(0, 4));
+                header.setOpaque(false);
+                JLabel title = new JLabel(item.name());
+                title.setFont(Ui.font(Font.BOLD, 17f));
+                title.setForeground(Ui.TEXT);
+                JLabel subtitle = new JLabel("Reagent  |  ID " + item.id()
+                        + (item.formula() == null || item.formula().isBlank() ? "" : "  |  " + item.formula()));
+                subtitle.setFont(Ui.font(Font.PLAIN, 12f));
+                subtitle.setForeground(Ui.MUTED);
+                header.add(title, BorderLayout.NORTH);
+                header.add(subtitle, BorderLayout.CENTER);
+                content.add(header, BorderLayout.NORTH);
+
+                JPanel form = new JPanel(new GridBagLayout());
+                form.setOpaque(false);
+                GridBagConstraints gbc = new GridBagConstraints();
+                gbc.insets = new Insets(6, 0, 6, 16);
+                gbc.anchor = GridBagConstraints.NORTHWEST;
+                gbc.fill = GridBagConstraints.HORIZONTAL;
+                int row = 0;
+                row = addSection(form, gbc, row, "Item information");
+                row = addRow(form, gbc, row, "Item ID", String.valueOf(item.id()));
+                row = addRow(form, gbc, row, "Reagent name", item.name());
+                row = addRow(form, gbc, row, "Chemical formula",
+                        item.formula() == null || item.formula().isBlank() ? "-" : item.formula());
+                row = addRow(form, gbc, row, "Concentration",
+                        item.concentration() == null || item.concentration().isBlank() ? "-" : item.concentration());
+                row = addRow(form, gbc, row, "Borrowing availability", item.lockoutReason() == null ? "Available" : item.lockoutReason());
+                row = addSection(form, gbc, row, "Quantities");
+                row = addRow(form, gbc, row, "Available quantity and unit",
+                        Ui.text(item.quantity()) + (item.unit() == null ? "" : " " + item.unit()));
+                row = addRow(form, gbc, row, "Unit", item.unit() == null ? "-" : item.unit());
+                row = addRow(form, gbc, row, "Minimum stock", Ui.text(item.minStock()));
+                row = addSection(form, gbc, row, "Storage and expiry");
+                row = addRow(form, gbc, row, "Expiration date",
+                        item.expiration() == null ? "-" : Ui.date(item.expiration()));
+                row = addRow(form, gbc, row, "Storage notes",
+                        item.storageNotes() == null || item.storageNotes().isBlank() ? "-" : item.storageNotes());
+                row = addSection(form, gbc, row, "Status");
+                row = addRow(form, gbc, row, "Reagent status", item.status());
+                row = addRow(form, gbc, row, "Contaminated", item.contaminated() ? "Yes" : "No");
+                row = addRow(form, gbc, row, "Archived", item.archived() ? "Yes" : "No");
+
+                JScrollPane scroll = Ui.scroll(form);
+                scroll.setPreferredSize(new Dimension(560, Math.min(520, Math.max(220, row * 26))));
+                content.add(scroll, BorderLayout.CENTER);
+            }
+
+            JPanel actions = Ui.buttonRow();
+            JButton close = Ui.primary("Close");
+            close.addActionListener(event -> dialog.dispose());
+            actions.add(close);
+            content.add(actions, BorderLayout.SOUTH);
+
+            dialog.setContentPane(content);
+            dialog.getRootPane().registerKeyboardAction(event -> dialog.dispose(),
+                    KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+            dialog.pack();
+            dialog.setLocationRelativeTo(owner);
+            dialog.setVisible(true);
+        } catch (SQLException e) {
+            Ui.error(owner, "Could not load item details:\n" + e.getMessage());
+        }
+    }
+
+    private static int addSection(JPanel form, GridBagConstraints gbc, int row, String title) {
+        if (row > 0) {
+            row++;
+        }
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.gridwidth = 2;
+        gbc.weightx = 0;
+        JLabel label = new JLabel(title);
+        label.setFont(Ui.font(Font.BOLD, 12.5f));
+        label.setForeground(Ui.BRAND);
+        form.add(label, gbc);
+        gbc.gridwidth = 1;
+        return row + 1;
+    }
+
+    private static int addRow(JPanel form, GridBagConstraints gbc, int row, String label, String value) {
+        gbc.gridwidth = 1;
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.weightx = 0;
+        JLabel caption = new JLabel(label);
+        caption.setFont(Ui.font(Font.PLAIN, 12f));
+        caption.setForeground(Ui.MUTED);
+        form.add(caption, gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1;
+        JLabel val = new JLabel(value == null ? "" : value);
+        val.setFont(Ui.font(Font.PLAIN, 13f));
+        val.setForeground(Ui.TEXT);
+        form.add(val, gbc);
+        return row + 1;
     }
 }
