@@ -498,6 +498,12 @@ public final class Ui {
         return value == null ? "" : value.stripTrailingZeros().toPlainString();
     }
 
+    /** Peso amount with two decimals, for fines and payments. */
+    public static String money(java.math.BigDecimal value) {
+        return "PHP " + (value == null ? "0.00"
+                : value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+    }
+
     /** Rounded outline used by secondary buttons and icon buttons. */
     private static final class RoundedBorder extends javax.swing.border.AbstractBorder {
 

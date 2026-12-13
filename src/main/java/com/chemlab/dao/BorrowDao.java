@@ -576,6 +576,8 @@ public final class BorrowDao {
                 statement.setInt(2, transactionId);
                 statement.executeUpdate();
             }
+            FineDao.createOverdueFineIfNeeded(connection, transactionId, transaction.borrowerId(),
+                    transaction.expectedReturnDate(), LocalDate.now(), actorId);
             ActivityLogDao.log(connection, actorId, "PROCESS_RETURN", "BORROW_TRANSACTION",
                     transactionId, transaction.status().name(),
                     status + " (" + text(unitsReturned) + " unit(s) returned)");
@@ -895,6 +897,16 @@ public final class BorrowDao {
                         + " damage or missing-item report(s) are still awaiting settlement.");
             }
 
+            FineDao.Outstanding fines = FineDao.outstanding(connection, userId);
+            if (fines.overdueCount() > 0) {
+                reasons.add(fines.overdueCount() + " overdue fine(s) with PHP "
+                        + money(fines.overdueBalance()) + " remaining.");
+            }
+            if (fines.damageCount() > 0) {
+                reasons.add(fines.damageCount() + " damaged or broken apparatus fine(s) with PHP "
+                        + money(fines.damageBalance()) + " remaining.");
+            }
+
             int unprocessed = count(connection, """
                     SELECT COUNT(*) FROM borrow_transactions
                     WHERE borrower_id = ? AND status IN ('PENDING', 'APPROVED')
@@ -905,7 +917,7 @@ public final class BorrowDao {
                 reasons.add(unprocessed + " borrowing request(s) have not been released yet.");
             }
 
-            return new ClearanceSummary(reasons.isEmpty(), reasons);
+            return new ClearanceSummary(reasons.isEmpty(), reasons, money(fines.totalBalance()));
         }
     }
 
@@ -931,7 +943,12 @@ public final class BorrowDao {
     // Helpers
     // ------------------------------------------------------------------
 
-    private record LockedTransaction(int id, String number, int borrowerId, BorrowStatus status) {
+    private static BigDecimal money(BigDecimal value) {
+        return value.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private record LockedTransaction(int id, String number, int borrowerId, BorrowStatus status,
+                                     LocalDate expectedReturnDate) {
     }
 
     private record LockedApparatus(int id, String name, ApparatusCondition condition, int total,
@@ -953,7 +970,8 @@ public final class BorrowDao {
     private static LockedTransaction lockTransaction(Connection connection, int transactionId)
             throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT transaction_id, transaction_no, borrower_id, status
+                SELECT transaction_id, transaction_no, borrower_id, status,
+                       expected_return_date
                 FROM borrow_transactions
                 WHERE transaction_id = ?
                 FOR UPDATE
@@ -963,9 +981,11 @@ public final class BorrowDao {
                 if (!rows.next()) {
                     throw new SQLException("This borrowing transaction no longer exists.");
                 }
+                Date due = rows.getDate("expected_return_date");
                 return new LockedTransaction(rows.getInt("transaction_id"),
                         rows.getString("transaction_no"), rows.getInt("borrower_id"),
-                        BorrowStatus.valueOf(rows.getString("status")));
+                        BorrowStatus.valueOf(rows.getString("status")),
+                        due == null ? null : due.toLocalDate());
             }
         }
     }

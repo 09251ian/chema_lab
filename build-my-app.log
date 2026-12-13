@@ -1,0 +1,14 @@
+Maven:    /c/Users/Ian Sonio/For my self coding/JAVA/ai folder/.tools/apache-maven-3.9.16/bin/mvn
+jpackage: /c/Users/Ian Sonio/AppData/Local/Programs/Eclipse Adoptium/jdk-21.0.8.9-hotspot/bin/jpackage (21.0.8)
+
+==> Building the runnable JAR
+
+==> Building the application image with its own Java runtime
+
+==> Assembling "My App"
+
+==> Checking the package
+
+Package ready: /c/Users/Ian Sonio/For my self coding/JAVA/ai folder/My App
+  launcher : Chemistry Laboratory System.exe
+85M	/c/Users/Ian Sonio/For my self coding/JAVA/ai folder/My App

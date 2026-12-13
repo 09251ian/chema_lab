@@ -70,9 +70,10 @@ public final class Main {
                 JOptionPane.showMessageDialog(null,
                         "ChemLab reached MySQL, but the laboratory tables are missing from the \""
                                 + settings.database() + "\" database.\n\n"
-                                + "Import schema.sql and the scripts in db/migrations once, with "
-                                + "MySQL Workbench or the mysql command-line client. ChemLab never "
-                                + "creates, resets or deletes your database.\n\n"
+                                + "Import schema.sql and every script in db/migrations "
+                                + "(001 to 005) once, with MySQL Workbench, the mysql command-line "
+                                + "client or database/setup-database.bat. ChemLab never creates, "
+                                + "resets or deletes your database.\n\n"
                                 + "ChemLab will close now. Start it again once the schema is in place.",
                         "Database schema missing", JOptionPane.WARNING_MESSAGE);
                 return false;

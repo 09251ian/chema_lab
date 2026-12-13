@@ -84,6 +84,9 @@ public final class MainFrame extends JFrame {
         modules.add(new Module("clearance", "Clearance",
                 "Outstanding laboratory obligations", Icons.Glyph.SHIELD,
                 new ClearancePanel(user)));
+        modules.add(new Module("fines", "Fines & settlement",
+                "Fines, assessments, balances and receipts", Icons.Glyph.CHART,
+                new FinesPanel(user)));
         modules.add(new Module("notifications", "Notifications",
                 "Request, return and stock alerts", Icons.Glyph.BELL,
                 new NotificationsPanel(user)));

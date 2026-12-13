@@ -30,17 +30,17 @@ public final class BadgeRenderer extends JComponent implements TableCellRenderer
         this.selected = isSelected;
         this.row = row;
         switch (text) {
-            case "Intact", "OK", "Approved", "Cleared" -> {
+            case "Intact", "OK", "Approved", "Cleared", "Paid" -> {
                 textColor = Ui.SUCCESS;
                 fillColor = Ui.SUCCESS_TINT;
             }
             case "Chipped / Cracked", "Low stock", "Pending", "Partially returned",
-                 "Under repair", "Expiring soon" -> {
+                 "Under repair", "Expiring soon", "Partially Paid", "Settle" -> {
                 textColor = Ui.WARNING;
                 fillColor = Ui.WARNING_TINT;
             }
             case "Broken", "Expired", "Contaminated", "Rejected", "Overdue",
-                 "Condemned", "Missing", "Not cleared", "Open" -> {
+                 "Condemned", "Missing", "Not cleared", "Open", "Unpaid" -> {
                 textColor = Ui.DANGER;
                 fillColor = Ui.DANGER_TINT;
             }
@@ -52,7 +52,7 @@ public final class BadgeRenderer extends JComponent implements TableCellRenderer
                 textColor = Ui.MUTED;
                 fillColor = Ui.SLATE_TINT;
             }
-            case "Archived", "Cancelled", "Settled" -> {
+            case "Archived", "Cancelled", "Settled", "Waived", "Receipt" -> {
                 textColor = Ui.MUTED;
                 fillColor = Ui.SLATE_TINT;
             }

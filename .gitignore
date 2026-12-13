@@ -2,3 +2,5 @@ target/
 .tools/
 db.properties
 dist/
+build/
+My App/

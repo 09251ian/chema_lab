@@ -48,6 +48,28 @@
 
     <build>
         <finalName>chemistry-lab-system</finalName>
+        <!-- The setup window imports the same scripts that ship in database/, so they are
+             packaged under db/ instead of being duplicated as hand-written SQL strings. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <targetPath>db</targetPath>
+                <includes>
+                    <include>schema.sql</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/db</directory>
+                <targetPath>db</targetPath>
+                <includes>
+                    <include>create_app_user.sql</include>
+                    <include>migrations/*.sql</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

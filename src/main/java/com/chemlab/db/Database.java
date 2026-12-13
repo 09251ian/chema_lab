@@ -21,10 +21,18 @@ import java.util.regex.Pattern;
 /**
  * Handles the connection to the local MySQL server.
  *
- * <p>Connection settings live outside the application in
- * {@code %APPDATA%\ChemLab\db.properties} so an installed copy can be reconfigured
- * without touching the JAR, and so no password is ever packaged with the program. A
- * {@code db.properties} next to the build is still picked up for development.</p>
+ * <p>Connection settings live outside the application so an installed copy can be
+ * reconfigured without touching the JAR, and so no password is ever packaged with the
+ * program. Which file is used depends on how the program was started:</p>
+ *
+ * <ul>
+ *   <li>A build tree (Maven, {@code target/classes}, {@code java -jar target/...}) reads
+ *       and writes {@code db.properties} in the working directory; the file next to
+ *       {@code pom.xml} is the one a developer edits.</li>
+ *   <li>A packaged application folder reads and writes {@code config\db.properties} next to
+ *       the launcher, falling back to {@code %APPDATA%\ChemLab\db.properties}.</li>
+ *   <li>{@code -Dchemlab.config.dir=...} overrides both.</li>
+ * </ul>
  */
 public final class Database {
 
@@ -43,15 +51,31 @@ public final class Database {
         void run(Connection connection) throws SQLException;
     }
 
-    /** Location of the external settings file, shown by the setup dialog and settings page. */
+    /**
+     * Location of the external settings file, shown by the setup dialog and settings page.
+     *
+     * <p>A build tree uses {@code db.properties} in the working directory when that file
+     * exists, so the file next to {@code pom.xml} is the one that counts. A packaged folder
+     * has no such source tree and uses {@link AppPaths#configFile()}.</p>
+     */
     public static Path configFile() {
+        if (!configDirOverridden() && AppPaths.appDir() == null) {
+            Path development = Path.of("db.properties");
+            if (Files.isRegularFile(development)) {
+                return development.toAbsolutePath();
+            }
+        }
         return AppPaths.configFile();
     }
 
-    /** True when connection settings exist, in the user profile or next to a development build. */
+    private static boolean configDirOverridden() {
+        String value = System.getProperty("chemlab.config.dir");
+        return value != null && !value.isBlank();
+    }
+
+    /** True when the settings file this run uses exists. */
     public static boolean isConfigured() {
-        return Files.isRegularFile(AppPaths.configFile())
-                || Files.isRegularFile(Path.of("db.properties"));
+        return Files.isRegularFile(configFile());
     }
 
     /** File the current settings were read from, for diagnostics. */
@@ -78,13 +102,14 @@ public final class Database {
     }
 
     /**
-     * Saves the settings to {@code %APPDATA%\ChemLab\db.properties}.
+     * Saves the settings to {@link #configFile()}: the working-directory file in a build
+     * tree, otherwise the installed location.
      *
-     * <p>The password is written to that per-user file only; it is never logged.</p>
+     * <p>The password is written to that file only; it is never logged.</p>
      */
     public static synchronized void save(DbSettings updated) throws IOException {
         DbSettings clean = updated.validated();
-        Path file = AppPaths.configFile();
+        Path file = configFile();
         Files.createDirectories(file.getParent());
 
         Properties properties = new Properties();
@@ -105,18 +130,10 @@ public final class Database {
     }
 
     private static DbSettings read() {
-        Path file = AppPaths.configFile();
-        if (!Files.isRegularFile(file)) {
-            // Development convenience: the project keeps a copy next to pom.xml. An
-            // installed copy runs from its own directory, where this cannot be found.
-            Path development = Path.of("db.properties");
-            if (Files.isRegularFile(development)) {
-                file = development.toAbsolutePath();
-            }
-        }
+        Path file = configFile();
         if (!Files.isRegularFile(file)) {
             throw new IllegalStateException("ChemLab has not been configured yet. "
-                    + AppPaths.configFile() + " does not exist.");
+                    + file + " does not exist.");
         }
 
         Properties properties = new Properties();
@@ -202,15 +219,18 @@ public final class Database {
 
     public static boolean schemaPresent(DbSettings candidate) throws SQLException {
         DbSettings clean = candidate.validated();
+        // Every table the application queries must exist; an older database is
+        // upgraded with schema.sql and the scripts in db/migrations.
         String sql = "SELECT COUNT(*) FROM information_schema.tables "
                 + "WHERE table_schema = DATABASE() "
-                + "AND table_name IN ('users', 'apparatus_items', 'borrow_transactions')";
+                + "AND table_name IN ('users', 'apparatus_items', 'borrow_transactions', "
+                + "'damage_reports', 'fines', 'fine_payments', 'fine_settings')";
         DriverManager.setLoginTimeout(8);
         try (Connection connection =
                      DriverManager.getConnection(clean.jdbcUrl(), clean.user(), clean.password());
              PreparedStatement statement = connection.prepareStatement(sql);
              ResultSet rows = statement.executeQuery()) {
-            return rows.next() && rows.getInt(1) == 3;
+            return rows.next() && rows.getInt(1) == 7;
         }
     }
 

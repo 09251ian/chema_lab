@@ -1,0 +1,7 @@
+jpackage: /c/Users/Ian Sonio/AppData/Local/Programs/Eclipse Adoptium/jdk-21.0.8.9-hotspot/bin/jpackage (21.0.8)
+WiX:      /c/Users/Ian Sonio/For my self coding/JAVA/ai folder/.tools/wix
+
+==> Building the installer
+
+Installer ready: /c/Users/Ian Sonio/For my self coding/JAVA/ai folder/dist/Chemistry Laboratory System-1.0.0.exe
+34M	/c/Users/Ian Sonio/For my self coding/JAVA/ai folder/dist/Chemistry Laboratory System-1.0.0.exe

@@ -15,8 +15,8 @@ overdue monitoring, laboratory clearance, notifications, reports and audit histo
 
 | Role | What they can do |
 | --- | --- |
-| **Administrator** | Everything a technician can do, plus user accounts (create, activate/deactivate, reset password) and the system activity log. The last active administrator cannot be deactivated. |
-| **Laboratory Technician** | Manage apparatus and reagents, review/approve/reject requests, release approved items, inspect returns, record damage, record reagent disposal, monitor overdue loans, produce reports. |
+| **SciLab Manager** | Everything a Front Desk user can do, plus user accounts (create, activate/deactivate, reset password) and the system activity log. The last active SciLab Manager cannot be deactivated. |
+| **Front Desk** | Manage apparatus and reagents, review/approve/reject requests, release approved items, inspect returns, record damage, record reagent disposal, monitor overdue loans, produce reports. |
 | **Student** | Browse inventory, build a multi-item cart, submit requests, follow status, see outstanding items and clearance, receive notifications. |
 | **Instructor / Faculty** | Same as student. |
 
@@ -63,6 +63,15 @@ mysql -u root -p --init-command="SET @app_password='<choose a password>';" \
       < db/create_app_user.sql
 ```
 
+### Creating the database from inside the application
+
+The first-run window (and **Settings → Change database connection...**) offers **Create
+tables…**. Give it a MySQL administrator account and a new password for `chemlab_app`; the
+application runs `schema.sql`, the four migrations and `create_app_user.sql` from its own
+resources, then verifies the new account can open the database. It needs an account that may
+create databases, tables and users (the application account cannot do this), and the scripts
+only add what is missing, so it is safe on a database that already holds records.
+
 Create the connection file in the project root. `db.properties` is git-ignored; never commit it.
 
 ```bash
@@ -70,9 +79,13 @@ cp db.properties.example db.properties
 # edit db.properties and set db.password to the password chosen above
 ```
 
-For development the application reads `db.properties` from the working directory. The
-installed desktop application reads `%APPDATA%\ChemLab\db.properties` instead, which it
-creates through the first-run database window; a password is never packaged in the JAR.
+A development build reads **and writes** `db.properties` in the working directory, so the
+file next to `pom.xml` is the one that counts; `%APPDATA%\ChemLab\db.properties` is used only
+when no working-directory file exists. The distributed folder instead reads and writes
+`config\db.properties` next to the executable, and falls back to
+`%APPDATA%\ChemLab\db.properties` when that folder is read-only. Either way the file is
+written through the first-run database window, and a password is never packaged in the JAR.
+`-Dchemlab.config.dir=<folder>` overrides the location for both.
 
 ### Upgrading an existing database
 
@@ -101,15 +114,29 @@ During development you can also run directly from Maven:
 If the database cannot be reached, the application opens the database setup window with a
 message naming the MySQL service, instead of failing later.
 
-### Windows installer
+### Distributable Windows folder
+
+```bash
+bash packaging/build-my-app.sh
+```
+
+This produces `My App/` at the project root: `Chemistry Laboratory System.exe`, the bundled
+Java runtime (`runtime/`), the jars (`app/`), the database scripts (`database/`) and a
+portable `config/` folder. The folder is self-contained; copy it to another Windows PC and
+double-click the executable. The receiving PC still needs its own MySQL 8.0+ server, which
+`database/setup-database.bat` prepares once. It needs Maven and a JDK 21+ with `jpackage`.
+
+### One-file Windows installer
 
 ```bash
 bash packaging/build-installer.sh
 ```
 
-This builds the bundled-runtime application image in `dist/ChemLab-Application` and the
-installer `dist/ChemLab-Setup.exe`. It needs JDK 21 (`jpackage`) and the WiX toolset 3.x
-extracted into `.tools/wix`; see `dist/README-INSTALLATION.md` for the installed behaviour.
+Wraps `My App/` into `dist/Chemistry Laboratory System-1.0.0.exe`, the single file to send to
+someone. It installs per user (no administrator prompt) into `%LOCALAPPDATA%`, adds a Start
+menu entry under `ChemLab` and an entry in **Settings → Apps → Installed apps** for
+uninstalling, and carries the bundled runtime, the database scripts and `README.txt`. It
+needs the WiX toolset 3.x in `.tools/wix` (used by `jpackage --type exe`).
 
 ---
 
@@ -119,12 +146,12 @@ The schema seeds four accounts (all passwords are hashed with BCrypt):
 
 | Username | Password | Role |
 | --- | --- | --- |
-| `admin` | `admin123` | Administrator |
-| `tech1` | `tech123` | Laboratory Technician |
+| `admin` | `admin123` | SciLab Manager |
+| `tech1` | `tech123` | Front Desk |
 | `student1` | `student123` | Student |
 | `faculty1` | `faculty123` | Instructor |
 
-**Change these passwords before real use** (Administrator → *User accounts* → *Reset
+**Change these passwords before real use** (SciLab Manager → *User accounts* → *Reset
 password*). They are demo seeds, not production credentials.
 
 The seed also contains one open transaction (`TXN-0001`) that is already overdue, one

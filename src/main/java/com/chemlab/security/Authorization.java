@@ -59,7 +59,7 @@ public final class Authorization {
     public static Role requireAdmin(Connection connection, Integer userId) throws SQLException {
         Role role = roleOf(connection, userId);
         if (role != Role.ADMIN) {
-            throw new SQLException("Only an administrator can perform this action.");
+            throw new SQLException("Only a SciLab Manager can perform this action.");
         }
         return role;
     }

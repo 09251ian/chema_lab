@@ -1,0 +1,21 @@
+# ChemLab database connection template.
+#
+# The program creates config\db.properties itself the first time you press
+# "Save and continue" in the "Connect ChemLab to MySQL" window, so you normally
+# do not need this file.
+#
+# To configure a copy by hand, save these lines as config\db.properties (same
+# folder, without ".example") and replace only the placeholders. Never share the
+# finished file: it contains a password.
+#
+# host     = hostname or IP address of the MySQL server (localhost for this PC)
+# port     = 3306 unless your server was configured differently
+# name     = database name, "chemlab" after running database\setup-database.bat
+# user     = MySQL account; setup-database.bat creates "chemlab_app"
+# password = that account's MySQL password
+
+db.host=localhost
+db.port=3306
+db.name=chemlab
+db.user=chemlab_app
+db.password=CHANGE-ME

@@ -2,8 +2,8 @@ package com.chemlab.model;
 
 /** System roles from the development plan. */
 public enum Role {
-    ADMIN("Administrator"),
-    TECHNICIAN("Laboratory Technician"),
+    ADMIN("SciLab Manager"),
+    TECHNICIAN("Front Desk"),
     STUDENT("Student"),
     INSTRUCTOR("Instructor / Faculty");
 

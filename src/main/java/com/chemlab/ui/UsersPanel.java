@@ -69,7 +69,7 @@ public final class UsersPanel extends JPanel implements Refreshable {
         title.setFont(Ui.font(Font.BOLD, 14f));
         title.setForeground(Ui.TEXT);
         Ui.slack(title);
-        JLabel hint = new JLabel("The last active administrator cannot be deactivated");
+        JLabel hint = new JLabel("The last active SciLab Manager cannot be deactivated");
         hint.setFont(Ui.font(Font.PLAIN, 11.5f));
         hint.setForeground(Ui.MUTED);
         Ui.slack(hint);

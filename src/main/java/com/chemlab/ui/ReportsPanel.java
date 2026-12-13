@@ -57,6 +57,8 @@ public final class ReportsPanel extends JPanel implements Refreshable {
             new Choice("history", "Borrowing history"),
             new Choice("unreturned", "Unreturned apparatus"),
             new Choice("damage", "Damage and loss reports"),
+            new Choice("fines", "Fines and penalties"),
+            new Choice("finepayments", "Fine payment ledger"),
             new Choice("movements", "Inventory movement history"),
             new Choice("activity", "System activity log"),
             new Choice("clearance", "Laboratory clearance"));
@@ -207,6 +209,8 @@ public final class ReportsPanel extends JPanel implements Refreshable {
                 case "history" -> ReportDao.loans(from, to, searchField.getText());
                 case "unreturned" -> ReportDao.unreturnedApparatus();
                 case "damage" -> ReportDao.damageReports();
+                case "fines" -> ReportDao.fines();
+                case "finepayments" -> ReportDao.finePayments();
                 case "movements" -> ReportDao.movementHistory(from, to);
                 case "activity" -> ReportDao.auditLog(from, to);
                 case "clearance" -> ReportDao.clearances();

@@ -82,8 +82,8 @@ public final class SignUpDialog extends JDialog {
         row = Ui.formField(form, constraints, row, "Password", passwordField);
         row = Ui.formField(form, constraints, row, "Confirm password", confirmField);
 
-        JLabel note = new JLabel("<html>Laboratory technician and administrator accounts are"
-                + " created by an administrator.</html>");
+        JLabel note = new JLabel("<html>Front Desk and SciLab Manager accounts are"
+                + " created by a SciLab Manager.</html>");
         note.setFont(Ui.font(Font.PLAIN, 11.5f));
         note.setForeground(Ui.MUTED);
         constraints.gridy = row;

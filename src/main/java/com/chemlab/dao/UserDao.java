@@ -149,8 +149,8 @@ public final class UserDao {
             throw new SQLException("Full name must be 100 characters or fewer.");
         }
         if (role == null || !SELF_SERVICE_ROLES.contains(role)) {
-            throw new SQLException("Choose a valid account type. Laboratory staff and"
-                    + " administrator accounts are created by an administrator.");
+            throw new SQLException("Choose a valid account type. Front Desk and"
+                    + " SciLab Manager accounts are created by a SciLab Manager.");
         }
         validateNewPassword(plainPassword);
 
@@ -231,7 +231,7 @@ public final class UserDao {
             Role actorRole = Authorization.requireStaff(connection, actorId);
             if (actorRole == Role.TECHNICIAN
                     && (role != Role.STUDENT && role != Role.INSTRUCTOR)) {
-                throw new SQLException("Technicians may only create student and faculty accounts.");
+                throw new SQLException("Front Desk accounts may only create student and faculty accounts.");
             }
             String sql = """
                     INSERT INTO users (username, password_hash, full_name, contact_number,
@@ -285,7 +285,7 @@ public final class UserDao {
             if (!active && currentlyActive && Role.ADMIN.name().equals(role)) {
                 int others = countOtherActiveAdmins(connection, userId);
                 if (others == 0) {
-                    throw new SQLException("You cannot deactivate the last active administrator.");
+                    throw new SQLException("You cannot deactivate the last active SciLab Manager.");
                 }
             }
 
@@ -392,7 +392,7 @@ public final class UserDao {
             if (Role.ADMIN.name().equals(role) && active) {
                 int others = countOtherActiveAdmins(connection, userId);
                 if (others == 0) {
-                    throw new SQLException("You cannot delete the last active administrator.");
+                    throw new SQLException("You cannot delete the last active SciLab Manager.");
                 }
             }
             if (hasUserReferences(connection, userId)) {

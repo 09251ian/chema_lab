@@ -46,7 +46,15 @@ public record DbSettings(String host, int port, String database, String user, St
 
     /** JDBC URL for the local MySQL server, including the driver options the app needs. */
     public String jdbcUrl() {
-        return "jdbc:mysql://" + host + ":" + port + "/" + database
+        return jdbcUrl(database);
+    }
+
+    /**
+     * Same server with a different default schema. An empty catalog connects to the server
+     * without selecting a database, which the first-run import needs before it creates one.
+     */
+    public String jdbcUrl(String catalog) {
+        return "jdbc:mysql://" + host + ":" + port + "/" + catalog
                 + "?useSSL=false&allowPublicKeyRetrieval=true"
                 + "&serverTimezone=Asia/Manila&characterEncoding=UTF-8";
     }

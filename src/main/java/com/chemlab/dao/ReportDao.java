@@ -158,6 +158,42 @@ public final class ReportDao {
                         """));
     }
 
+    public static Report fines() throws SQLException {
+        return new Report("Fines and penalties",
+                List.of("Fine ID", "Borrower", "Borrower ID", "Item", "Transaction",
+                        "Type", "Description", "Amount", "Paid", "Balance", "Status",
+                        "Date issued", "Assessed by"),
+                query("""
+                        SELECT f.fine_id, u.full_name, u.id_number, f.item_name,
+                               COALESCE(t.transaction_no, ''), f.fine_type, f.description,
+                               f.amount, f.amount_paid,
+                               CASE WHEN f.status = 'WAIVED' THEN 0
+                                    ELSE (f.amount - f.amount_paid) END,
+                               f.status, f.issued_at, COALESCE(a.full_name, '')
+                        FROM fines f
+                        JOIN users u ON u.user_id = f.borrower_id
+                        LEFT JOIN borrow_transactions t ON t.transaction_id = f.transaction_id
+                        LEFT JOIN users a ON a.user_id = f.assessed_by
+                        ORDER BY f.issued_at DESC, f.fine_id DESC
+                        """));
+    }
+
+    public static Report finePayments() throws SQLException {
+        return new Report("Fine payment ledger",
+                List.of("Reference", "Payment date", "Borrower", "Item", "Fine type",
+                        "Amount", "Method", "Balance after", "Received by", "Remarks"),
+                query("""
+                        SELECT p.reference_no, p.payment_date, u.full_name, f.item_name,
+                               f.fine_type, p.amount, p.method, p.balance_after,
+                               r.full_name, COALESCE(p.remarks, '')
+                        FROM fine_payments p
+                        JOIN fines f ON f.fine_id = p.fine_id
+                        JOIN users u ON u.user_id = f.borrower_id
+                        JOIN users r ON r.user_id = p.received_by
+                        ORDER BY p.payment_date DESC, p.payment_id DESC
+                        """));
+    }
+
     public static Report damageReports() throws SQLException {
         return new Report("Damage, breakage and loss reports",
                 List.of("ID", "Transaction", "Apparatus", "Quantity", "Type", "Notes",
@@ -219,7 +255,7 @@ public final class ReportDao {
             rows.add(List.of(
                     user.fullName(),
                     user.username(),
-                    user.role() == Role.ADMIN ? "Administrator" : user.role().label(),
+                    user.role().label(),
                     user.active() ? "Active" : "Deactivated",
                     summary.statusLabel(),
                     summary.reasons().isEmpty() ? "-" : String.join("; ", summary.reasons())));

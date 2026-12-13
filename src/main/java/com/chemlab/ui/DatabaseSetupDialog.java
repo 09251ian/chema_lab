@@ -1,6 +1,7 @@
 package com.chemlab.ui;
 
 import com.chemlab.db.Database;
+import com.chemlab.db.DatabaseProvisioner;
 import com.chemlab.db.DbSettings;
 import com.chemlab.deploy.AppLog;
 
@@ -24,7 +25,10 @@ import java.sql.SQLException;
 /**
  * First-run (and later) editor for the external MySQL connection.
  *
- * <p>The settings are written to {@code %APPDATA%\ChemLab\db.properties}. Nothing is
+ * <p>The settings are written to the file {@link Database#configFile()} reports: the
+ * application folder's {@code config\db.properties}, {@code %APPDATA%\ChemLab\db.properties}
+ * when that folder is read-only, or the working directory's {@code db.properties} in a
+ * development build. Nothing is
  * saved until a test connection succeeds, and the password never leaves this machine.</p>
  */
 public final class DatabaseSetupDialog extends JDialog {
@@ -37,6 +41,7 @@ public final class DatabaseSetupDialog extends JDialog {
 
     private final JLabel status = new JLabel(" ");
     private final JButton testButton = Ui.secondary("Test connection");
+    private final JButton prepareButton = Ui.secondary("Create tables…");
     private final JButton saveButton = Ui.primary("Save and continue");
     private final JButton exitButton = Ui.secondary("Exit");
 
@@ -97,6 +102,7 @@ public final class DatabaseSetupDialog extends JDialog {
 
         JPanel buttons = Ui.buttonRow();
         buttons.add(exitButton);
+        buttons.add(prepareButton);
         buttons.add(testButton);
         buttons.add(saveButton);
         footer.add(buttons, BorderLayout.CENTER);
@@ -107,6 +113,7 @@ public final class DatabaseSetupDialog extends JDialog {
         testButton.addActionListener(event -> verify(false));
         saveButton.addActionListener(event -> verify(true));
         exitButton.addActionListener(event -> dispose());
+        prepareButton.addActionListener(event -> openPrepare());
 
         prefill();
         pack();
@@ -170,8 +177,9 @@ public final class DatabaseSetupDialog extends JDialog {
             if (schema) {
                 showStatus("Connected. The ChemLab tables were found.", true);
             } else {
-                showStatus("Connected, but the ChemLab tables are missing. Import schema.sql "
-                        + "and the db/migrations scripts once, then test again.", false);
+                showStatus("Connected, but the ChemLab tables are missing. Press \"Create "
+                        + "tables…\" to let ChemLab import schema.sql and the migrations, or "
+                        + "import them yourself and test again.", false);
             }
         } catch (SQLException e) {
             String message = Database.explain(e, candidate);
@@ -184,6 +192,35 @@ public final class DatabaseSetupDialog extends JDialog {
         }
     }
 
+    /**
+     * Opens the import window, then fills in the application account it created. Saving stays
+     * an explicit step, so the same tested path writes the settings file.
+     */
+    private void openPrepare() {
+        DbSettings target;
+        try {
+            target = new DbSettings(hostField.getText(), port(), databaseField.getText(),
+                    userField.getText(), "").validated();
+        } catch (IllegalArgumentException e) {
+            showStatus(e.getMessage(), false);
+            return;
+        }
+
+        DatabasePrepareDialog dialog = new DatabasePrepareDialog(this, target.host(),
+                target.port());
+        dialog.setVisible(true);
+        if (!dialog.isPrepared()) {
+            return;
+        }
+
+        databaseField.setText(DatabaseProvisioner.DATABASE);
+        userField.setText(DatabaseProvisioner.ACCOUNT);
+        passwordField.setText(dialog.accountPassword());
+        showStatus("Tables and the " + DatabaseProvisioner.ACCOUNT + " account are ready in "
+                + "the " + DatabaseProvisioner.DATABASE + " database. Press \"Save and "
+                + "continue\" to finish.", true);
+    }
+
     private int port() {
         try {
             return Integer.parseInt(portField.getText().trim());
@@ -194,6 +231,7 @@ public final class DatabaseSetupDialog extends JDialog {
 
     private void setBusy(boolean busy) {
         testButton.setEnabled(!busy);
+        prepareButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
         exitButton.setEnabled(!busy);
         setCursor(Cursor.getPredefinedCursor(busy ? Cursor.WAIT_CURSOR : Cursor.DEFAULT_CURSOR));

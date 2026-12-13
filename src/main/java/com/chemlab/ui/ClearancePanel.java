@@ -20,8 +20,10 @@ import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
 
 import com.chemlab.dao.BorrowDao;
+import com.chemlab.dao.FineDao;
 import com.chemlab.dao.UserDao;
 import com.chemlab.model.ClearanceSummary;
+import com.chemlab.model.Fine;
 import com.chemlab.model.TransactionDetail;
 import com.chemlab.model.User;
 
@@ -30,6 +32,8 @@ public final class ClearancePanel extends JPanel implements Refreshable {
 
     private static final String[] OBLIGATION_COLUMNS = {
             "TRANSACTION", "ITEM", "RELEASED", "RETURNED", "OUTSTANDING"};
+    private static final String[] FINE_COLUMNS = {
+            "FINE ID", "TYPE", "DESCRIPTION", "AMOUNT", "PAID", "BALANCE", "STATUS"};
 
     private final User user;
     private final JComboBox<User> borrowerBox = new JComboBox<>();
@@ -41,6 +45,9 @@ public final class ClearancePanel extends JPanel implements Refreshable {
     private final DefaultTableModel obligationModel = Ui.readOnlyModel(OBLIGATION_COLUMNS);
     private final JTable obligationTable = Ui.table(obligationModel);
     private final JPanel obligationBody = new JPanel(new CardLayout());
+    private final DefaultTableModel fineModel = Ui.readOnlyModel(FINE_COLUMNS);
+    private final JTable fineTable = Ui.table(fineModel);
+    private final JPanel fineBody = new JPanel(new CardLayout());
 
     public ClearancePanel(User user) {
         this.user = user;
@@ -56,6 +63,7 @@ public final class ClearancePanel extends JPanel implements Refreshable {
         top.add(buildStatusCard());
         add(top, BorderLayout.NORTH);
         add(buildObligationCard(), BorderLayout.CENTER);
+        add(buildFineCard(), BorderLayout.SOUTH);
 
         if (user.isStaff()) {
             borrowerBox.setRenderer(new DefaultListCellRenderer() {
@@ -160,6 +168,34 @@ public final class ClearancePanel extends JPanel implements Refreshable {
         return card;
     }
 
+    private Surface buildFineCard() {
+        Surface card = new Surface(new BorderLayout(), Ui.SURFACE, Ui.BORDER, 12);
+        card.setPreferredSize(new Dimension(0, 190));
+        JPanel head = new JPanel(new BorderLayout());
+        head.setOpaque(false);
+        head.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.BORDER),
+                BorderFactory.createEmptyBorder(10, 18, 9, 18)));
+        JLabel title = new JLabel("Outstanding fines");
+        title.setFont(Ui.font(Font.BOLD, 13f));
+        title.setForeground(Ui.TEXT);
+        head.add(title, BorderLayout.WEST);
+        card.add(head, BorderLayout.NORTH);
+
+        fineTable.getColumnModel().getColumn(5).setCellRenderer(Ui.numericRenderer());
+        Ui.alignHeader(fineTable, 5, javax.swing.SwingConstants.RIGHT);
+        int[] widths = {70, 100, 430, 100, 100, 110, 120};
+        for (int i = 0; i < widths.length; i++) {
+            fineTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
+        fineBody.setOpaque(false);
+        fineBody.add(Ui.scroll(fineTable), "table");
+        fineBody.add(Ui.emptyState("No outstanding fines",
+                "No unpaid or partially paid fines are on this account."), "empty");
+        card.add(fineBody, BorderLayout.CENTER);
+        return card;
+    }
+
     @Override
     public void refresh() {
         reloadBorrowers();
@@ -201,6 +237,11 @@ public final class ClearancePanel extends JPanel implements Refreshable {
     private void check() {
         Integer borrowerId = selectedUserId();
         try {
+            // Outstanding loans accrue their overdue fine here, so the check always
+            // reports the balance the borrower would have to settle today.
+            if (user.isStaff()) {
+                FineDao.syncOverdueFines(user.id(), borrowerId);
+            }
             ClearanceSummary summary = BorrowDao.clearance(borrowerId);
             List<TransactionDetail> outstanding = BorrowDao.outstandingForBorrower(borrowerId);
 
@@ -208,9 +249,10 @@ public final class ClearancePanel extends JPanel implements Refreshable {
             statusTitle.setForeground(summary.cleared() ? Ui.SUCCESS : Ui.DANGER);
             statusCard.setFill(summary.cleared() ? Ui.SUCCESS_TINT : Ui.DANGER_TINT);
             statusCard.setStroke(summary.cleared() ? Ui.SUCCESS_BORDER : Ui.DANGER_BORDER);
-            statusDetail.setText(summary.cleared()
-                    ? "No unreturned apparatus, overdue items or open damage obligations."
-                    : "This borrower still has unresolved obligations:");
+            statusDetail.setText((summary.cleared()
+                    ? "No unreturned apparatus, overdue items, open damage obligations or unpaid fines."
+                    : "This borrower still has unresolved obligations:")
+                    + " Outstanding fines: PHP " + summary.outstandingFines().toPlainString() + ".");
 
             reasons.removeAll();
             if (summary.cleared()) {
@@ -241,6 +283,23 @@ public final class ClearancePanel extends JPanel implements Refreshable {
             }
             ((CardLayout) obligationBody.getLayout())
                     .show(obligationBody, outstanding.isEmpty() ? "empty" : "table");
+
+            fineModel.setRowCount(0);
+            int openFines = 0;
+            for (Fine fine : FineDao.forBorrower(borrowerId)) {
+                if (!fine.status().blocksClearance()) {
+                    continue;
+                }
+                openFines++;
+                fineModel.addRow(new Object[]{
+                        fine.id(), fine.type().label(), fine.description(),
+                        "PHP " + fine.amount().toPlainString(),
+                        "PHP " + fine.amountPaid().toPlainString(),
+                        "PHP " + fine.balance().toPlainString(),
+                        fine.status().label()});
+            }
+            ((CardLayout) fineBody.getLayout())
+                    .show(fineBody, openFines == 0 ? "empty" : "table");
         } catch (SQLException e) {
             Ui.error(this, "Could not check clearance:\n" + e.getMessage());
         }
