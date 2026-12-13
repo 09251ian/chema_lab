@@ -72,6 +72,7 @@ public final class BorrowPanel extends JPanel implements Refreshable {
     private final JTabbedPane tabs = new JTabbedPane();
 
     private final Map<String, CartLine> cart = new LinkedHashMap<>();
+    private String selectedCartKey;
     private final Map<Integer, CatalogEntry> catalogById = new HashMap<>();
     private final Map<Integer, BorrowTransaction> requestsById = new HashMap<>();
 
@@ -259,6 +260,20 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             cartTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        cartTable.getSelectionModel().addListSelectionListener(event -> {
+            if (event.getValueIsAdjusting()) {
+                return;
+            }
+            int viewRow = cartTable.getSelectedRow();
+            if (viewRow < 0) {
+                return;
+            }
+            int modelRow = cartTable.convertRowIndexToModel(viewRow);
+            List<CartLine> lines = new ArrayList<>(cart.values());
+            if (modelRow >= 0 && modelRow < lines.size()) {
+                selectedCartKey = lines.get(modelRow).key();
+            }
+        });
         cartBody.setOpaque(false);
         cartBody.add(Ui.scroll(cartTable), "table");
         cartBody.add(Ui.emptyState("Cart is empty",
@@ -468,20 +483,31 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         cart.put(entry.key(), existing == null
                 ? entry.asCartLine(requested)
                 : existing.withQuantity(requested));
+        selectedCartKey = entry.key();
         refreshCart();
+        reselectCartKey(selectedCartKey);
     }
 
     private void adjustQuantity(int delta) {
-        Integer index = selectedCartIndex();
-        if (index == null) {
+        String key = resolveCartKey();
+        if (key == null || !cart.containsKey(key)) {
+            if (cart.isEmpty()) {
+                return;
+            }
+            key = cart.keySet().iterator().next();
+        }
+        CartLine line = cart.get(key);
+        if (line == null) {
             return;
         }
-        List<CartLine> lines = new ArrayList<>(cart.values());
-        CartLine line = lines.get(index);
         BigDecimal next = line.safeQuantity().add(BigDecimal.valueOf(delta));
         if (next.signum() <= 0) {
             cart.remove(line.key());
+            selectedCartKey = cart.isEmpty() ? null : cart.keySet().iterator().next();
             refreshCart();
+            if (selectedCartKey != null) {
+                reselectCartKey(selectedCartKey);
+            }
             return;
         }
         if (next.compareTo(line.safeAvailable()) > 0) {
@@ -491,17 +517,64 @@ public final class BorrowPanel extends JPanel implements Refreshable {
             return;
         }
         cart.put(line.key(), line.withQuantity(next));
+        selectedCartKey = line.key();
         refreshCart();
+        reselectCartKey(selectedCartKey);
     }
 
     private void removeSelected() {
-        Integer index = selectedCartIndex();
-        if (index == null) {
+        String key = resolveCartKey();
+        if (key == null || !cart.containsKey(key)) {
+            if (cart.isEmpty()) {
+                return;
+            }
+            key = cart.keySet().iterator().next();
+        }
+        cart.remove(key);
+        selectedCartKey = cart.isEmpty() ? null : cart.keySet().iterator().next();
+        refreshCart();
+        if (selectedCartKey != null) {
+            reselectCartKey(selectedCartKey);
+        }
+    }
+
+    private String resolveCartKey() {
+        if (selectedCartKey != null && cart.containsKey(selectedCartKey)) {
+            return selectedCartKey;
+        }
+        int viewRow = cartTable.getSelectedRow();
+        if (viewRow >= 0) {
+            int modelRow = cartTable.convertRowIndexToModel(viewRow);
+            List<CartLine> lines = new ArrayList<>(cart.values());
+            if (modelRow >= 0 && modelRow < lines.size()) {
+                return lines.get(modelRow).key();
+            }
+        }
+        if (cart.size() == 1) {
+            return cart.keySet().iterator().next();
+        }
+        return null;
+    }
+
+    private void reselectCartKey(String key) {
+        if (key == null) {
             return;
         }
-        CartLine line = new ArrayList<>(cart.values()).get(index);
-        cart.remove(line.key());
-        refreshCart();
+        int i = 0;
+        for (CartLine line : cart.values()) {
+            if (line.key().equals(key)) {
+                try {
+                    int viewRow = cartTable.convertRowIndexToView(i);
+                    if (viewRow < 0) {
+                        viewRow = i;
+                    }
+                    cartTable.setRowSelectionInterval(viewRow, viewRow);
+                } catch (Exception ignored) {
+                }
+                return;
+            }
+            i++;
+        }
     }
 
     private Integer selectedCartIndex() {
@@ -606,12 +679,29 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         if (transaction == null) {
             return;
         }
-        if (!Ui.confirm(this, "Restore request " + transaction.number() + " to your history?")) {
+        boolean cancelled = transaction.status() == BorrowStatus.CANCELLED;
+        String confirmMessage = cancelled
+                ? "Reinstate cancelled request " + transaction.number()
+                        + " as a pending request?"
+                : "Restore request " + transaction.number() + " to your history?";
+        if (!Ui.confirm(this, confirmMessage)) {
             return;
         }
         try {
-            BorrowDao.setArchived(id, false, user.id());
+            if (cancelled) {
+                BorrowDao.reinstateCancelled(id, user.id());
+                showArchived.setSelected(false);
+            } else {
+                BorrowDao.setArchived(id, false, user.id());
+            }
             refreshRequests();
+            detailModel.setRowCount(0);
+            JOptionPane.showMessageDialog(this,
+                    cancelled
+                            ? "Request " + transaction.number()
+                                    + " has been reinstated as Pending."
+                            : "Request " + transaction.number() + " has been restored.",
+                    "Request restored", JOptionPane.INFORMATION_MESSAGE);
         } catch (SQLException e) {
             Ui.error(this, "Could not restore the request:\n" + e.getMessage());
         }
@@ -669,6 +759,14 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         }
         cartCount.setText(cart.size() + (cart.size() == 1 ? " item" : " items"));
         show(cartBody, cart.isEmpty() ? "empty" : "table");
+        if (selectedCartKey != null && cart.containsKey(selectedCartKey)) {
+            reselectCartKey(selectedCartKey);
+        } else if (!cart.isEmpty()) {
+            selectedCartKey = cart.keySet().iterator().next();
+            reselectCartKey(selectedCartKey);
+        } else {
+            selectedCartKey = null;
+        }
     }
 
     private void refreshRequests() {

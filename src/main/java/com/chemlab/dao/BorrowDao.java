@@ -313,6 +313,59 @@ public final class BorrowDao {
         });
     }
 
+    /**
+     * Reinstates an eligible cancelled borrowing request back into the active
+     * workflow as a PENDING request. The original transaction id, items and
+     * quantities are preserved; no inventory is deducted and no duplicate rows
+     * are created. Available stock is revalidated before reinstatement.
+     */
+    public static void reinstateCancelled(int transactionId, int actorId) throws SQLException {
+        Database.inTransaction(connection -> {
+            com.chemlab.model.Role role = Authorization.roleOf(connection, actorId);
+            LockedTransaction transaction = lockTransaction(connection, transactionId);
+            if (!role.isStaff() && transaction.borrowerId() != actorId) {
+                throw new SQLException("You can only manage your own borrowing requests.");
+            }
+            if (transaction.status() != com.chemlab.model.BorrowStatus.CANCELLED) {
+                throw new SQLException("Only cancelled requests can be reinstated. This one is "
+                        + transaction.status().label().toLowerCase(java.util.Locale.ROOT) + ".");
+            }
+            // Revalidate available stock for every requested line before reinstating.
+            for (TransactionDetail detail : details(connection, transactionId)) {
+                if (detail.apparatus()) {
+                    LockedApparatus item = lockApparatus(connection, detail.itemId());
+                    int units = detail.quantity().intValueExact();
+                    if (units > item.available()) {
+                        throw new SQLException("Only " + item.available()
+                                + " unit(s) of \"" + item.name()
+                                + "\" are available now; this request cannot be reinstated.");
+                    }
+                } else {
+                    LockedReagent reagent = lockReagent(connection, detail.itemId());
+                    if (detail.quantity().compareTo(reagent.quantity()) > 0) {
+                        throw new SQLException("Only " + text(reagent.quantity()) + " "
+                                + reagent.unit() + " of \"" + reagent.name()
+                                + "\" is available now; this request cannot be reinstated.");
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    UPDATE borrow_transactions
+                    SET status = 'PENDING', is_deleted = FALSE, is_archived = FALSE,
+                        deleted_at = NULL, deleted_by = NULL,
+                        reviewed_by = NULL, reviewed_at = NULL
+                    WHERE transaction_id = ?
+                    """)) {
+                statement.setInt(1, transactionId);
+                if (statement.executeUpdate() != 1) {
+                    throw new SQLException("This borrowing transaction no longer exists.");
+                }
+            }
+            ActivityLogDao.log(connection, actorId, "REINSTATE_CANCELLED_REQUEST",
+                    "BORROW_TRANSACTION", transactionId, "CANCELLED", "PENDING");
+        });
+    }
+
     // ------------------------------------------------------------------
     // Soft delete / archive
     // ------------------------------------------------------------------
