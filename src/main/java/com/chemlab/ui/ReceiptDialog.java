@@ -1,7 +1,12 @@
 package com.chemlab.ui;
 
-import com.chemlab.model.Fine;
-import com.chemlab.model.FinePayment;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Window;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -10,13 +15,9 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
-import java.awt.BorderLayout;
-import java.awt.Component;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.Window;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
+
+import com.chemlab.model.Fine;
+import com.chemlab.model.FinePayment;
 
 /** Printable payment receipt generated from an immutable payment row. */
 final class ReceiptDialog {

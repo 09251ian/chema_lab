@@ -29,8 +29,8 @@ DELETE FROM reagents;
 -- Create exactly two demo borrower accounts.
 INSERT INTO users (username, password_hash, full_name, contact_number, id_number, role, is_active)
 VALUES
-('student_demo', '$2a$10$KaIsC/aPy9R8l6rsPkwoDeRNk13UagAz7XFOw40baUUl10qeL9I/q', 'Demo Student', '0917-100-0001', 'STU-DEMO', 'STUDENT', TRUE),
-('faculty_demo', '$2a$10$otbesbl7KRwn2TlVa92/dOO5oxRIfeQFnqcQseufpudl6zFxYQaLC', 'Demo Faculty', '0917-100-0002', 'FAC-DEMO', 'INSTRUCTOR', TRUE);
+('stud', '$2a$10$r3VUVNypqrHbtXPtp.4bQOElwM6FONaf5UwsIvi8qPA81O9XKL6sa', 'Demo Student', '0917-100-0001', 'STU-DEMO', 'STUDENT', TRUE),
+('fac', '$2a$10$CRXT0O4WH5Y.Z48fMJmIbeBcK8r57fUEAY5dyKnGeGi.h/JA.WuxG', 'Demo Faculty', '0917-100-0002', 'FAC-DEMO', 'INSTRUCTOR', TRUE);
 
 -- 20 sample apparatus records.
 INSERT INTO apparatus_items
