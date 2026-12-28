@@ -27,7 +27,7 @@ class NotificationFlowTest {
 
     private static final int ADMIN_ID = 1;
     private static final int TECHNICIAN_ID = 2;
-    private static final int BORROWER_ID = 4;
+    private static final int BORROWER_ID = 334;
     private static final String SUFFIX = String.valueOf(System.nanoTime());
 
     private int apparatusId;

@@ -1,8 +1,13 @@
 package com.chemlab.ui;
 
-import com.chemlab.dao.NotificationDao;
-import com.chemlab.model.Notification;
-import com.chemlab.model.User;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -14,14 +19,10 @@ import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
-import java.awt.BorderLayout;
-import java.awt.CardLayout;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.sql.SQLException;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+
+import com.chemlab.dao.NotificationDao;
+import com.chemlab.model.Notification;
+import com.chemlab.model.User;
 
 /** In-app notifications: request decisions, releases, returns, overdue and stock alerts. */
 public final class NotificationsPanel extends JPanel implements Refreshable {
@@ -36,7 +37,7 @@ public final class NotificationsPanel extends JPanel implements Refreshable {
     private final JPanel body = new JPanel(new CardLayout());
     private final Map<Integer, Notification> loaded = new HashMap<>();
     private final JButton markRead = Ui.secondary("Mark as read");
-    private final JCheckBox showArchived = new JCheckBox("Show archived");
+    private final JCheckBox showArchived = new JCheckBox("Archived records");
     private final JButton archiveButton = Ui.secondary("Archive");
     private final JButton restoreButton = Ui.secondary("Restore");
 
@@ -104,6 +105,23 @@ public final class NotificationsPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            Notification notification = loaded.get(id);
+            if (notification == null) {
+                return null;
+            }
+            return "Title: " + notification.title()
+                    + "\nComplete message: " + notification.message()
+                    + "\nNotification date: " + Ui.dateTime(notification.createdAt())
+                    + "\nRelated transaction: " + (notification.transactionId() == null ? "-" : "#" + notification.transactionId())
+                    + "\nRead/unread status: " + notification.statusLabel();
+        });
+
         table.getSelectionModel().addListSelectionListener(event -> {
             if (event.getValueIsAdjusting()) {
                 return;

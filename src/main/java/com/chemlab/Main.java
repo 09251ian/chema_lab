@@ -2,6 +2,7 @@ package com.chemlab;
 
 import com.chemlab.db.Database;
 import com.chemlab.db.DbSettings;
+import com.chemlab.notify.OverdueNotificationScheduler;
 import com.chemlab.deploy.AppLog;
 import com.chemlab.ui.DatabaseSetupDialog;
 import com.chemlab.ui.LoginFrame;
@@ -45,6 +46,7 @@ public final class Main {
         if (!ensureDatabase()) {
             return;
         }
+        OverdueNotificationScheduler.start();
         new LoginFrame().setVisible(true);
     }
 

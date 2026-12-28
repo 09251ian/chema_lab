@@ -534,6 +534,10 @@ public final class BorrowDao {
                 throw new SQLException("Only released items can be returned. This transaction is "
                         + transaction.status().label().toLowerCase(Locale.ROOT) + ".");
             }
+            if (FineDao.hasUnpaidOverdueFineForTransaction(connection, transactionId)) {
+                throw new SQLException("This overdue item cannot be processed while its "
+                        + "overdue fine remains unpaid. Settle the fine in full first.");
+            }
 
             int processed = 0;
             BigDecimal unitsReturned = ZERO;
@@ -695,6 +699,8 @@ public final class BorrowDao {
         if (!includeArchived) {
             sql.append(" AND COALESCE(t.is_deleted, FALSE) = FALSE"
                     + " AND COALESCE(t.is_archived, FALSE) = FALSE");
+        } else {
+            sql.append(" AND COALESCE(t.is_archived, FALSE) = TRUE");
         }
         sql.append(" ORDER BY t.transaction_id DESC LIMIT ").append(OPEN_LOAN_LIMIT);
         return transactions(sql.toString(), borrowerId);
@@ -747,6 +753,8 @@ public final class BorrowDao {
         if (!includeArchived) {
             sql.append(" AND COALESCE(t.is_deleted, FALSE) = FALSE"
                     + " AND COALESCE(t.is_archived, FALSE) = FALSE");
+        } else {
+            sql.append(" AND COALESCE(t.is_archived, FALSE) = TRUE");
         }
         boolean filtered = search != null && !search.isBlank();
         if (filtered) {
@@ -851,8 +859,22 @@ public final class BorrowDao {
      */
     public static ClearanceSummary clearance(int userId) throws SQLException {
         try (Connection connection = Database.getConnection()) {
-            List<String> reasons = new ArrayList<>();
+            String borrowerName;
+            String borrowerIdNumber;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT full_name, id_number FROM users WHERE user_id = ?")) {
+                statement.setInt(1, userId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next()) {
+                        throw new SQLException("That borrower account no longer exists.");
+                    }
+                    borrowerName = rows.getString("full_name");
+                    borrowerIdNumber = rows.getString("id_number");
+                }
+            }
 
+            BigDecimal outstandingUnits = ZERO;
+            int outstandingLoans = 0;
             try (PreparedStatement statement = connection.prepareStatement("""
                     SELECT COALESCE(SUM(d.quantity - d.quantity_returned), 0) AS units,
                            COUNT(DISTINCT t.transaction_id) AS loans
@@ -869,11 +891,10 @@ public final class BorrowDao {
                 try (ResultSet rows = statement.executeQuery()) {
                     if (rows.next()) {
                         BigDecimal units = rows.getBigDecimal("units");
-                        int loans = rows.getInt("loans");
-                        if (units != null && units.signum() > 0) {
-                            reasons.add(text(units) + " apparatus unit(s) across " + loans
-                                    + " borrowing transaction(s) have not been returned.");
+                        if (units != null) {
+                            outstandingUnits = units;
                         }
+                        outstandingLoans = rows.getInt("loans");
                     }
                 }
             }
@@ -887,17 +908,31 @@ public final class BorrowDao {
                       AND COALESCE(is_deleted, FALSE) = FALSE
                       AND COALESCE(is_archived, FALSE) = FALSE
                     """, userId);
+
+            int unresolvedDamage = DamageReportDao.unsettledForBorrower(connection, userId);
+
+            FineDao.Outstanding fines = FineDao.outstanding(connection, userId);
+
+            int unprocessed = count(connection, """
+                    SELECT COUNT(*) FROM borrow_transactions
+                    WHERE borrower_id = ? AND status IN ('PENDING', 'APPROVED')
+                      AND COALESCE(is_deleted, FALSE) = FALSE
+                      AND COALESCE(is_archived, FALSE) = FALSE
+                    """, userId);
+
+            List<String> reasons = new ArrayList<>();
+            if (outstandingUnits.signum() > 0) {
+                reasons.add(text(outstandingUnits) + " apparatus unit(s) across "
+                        + outstandingLoans
+                        + " borrowing transaction(s) have not been returned.");
+            }
             if (overdue > 0) {
                 reasons.add(overdue + " borrowing transaction(s) are overdue.");
             }
-
-            int unresolvedDamage = DamageReportDao.unsettledForBorrower(connection, userId);
             if (unresolvedDamage > 0) {
                 reasons.add(unresolvedDamage
                         + " damage or missing-item report(s) are still awaiting settlement.");
             }
-
-            FineDao.Outstanding fines = FineDao.outstanding(connection, userId);
             if (fines.overdueCount() > 0) {
                 reasons.add(fines.overdueCount() + " overdue fine(s) with PHP "
                         + money(fines.overdueBalance()) + " remaining.");
@@ -906,18 +941,14 @@ public final class BorrowDao {
                 reasons.add(fines.damageCount() + " damaged or broken apparatus fine(s) with PHP "
                         + money(fines.damageBalance()) + " remaining.");
             }
-
-            int unprocessed = count(connection, """
-                    SELECT COUNT(*) FROM borrow_transactions
-                    WHERE borrower_id = ? AND status IN ('PENDING', 'APPROVED')
-                      AND COALESCE(is_deleted, FALSE) = FALSE
-                      AND COALESCE(is_archived, FALSE) = FALSE
-                    """, userId);
             if (unprocessed > 0) {
                 reasons.add(unprocessed + " borrowing request(s) have not been released yet.");
             }
 
-            return new ClearanceSummary(reasons.isEmpty(), reasons, money(fines.totalBalance()));
+            return new ClearanceSummary(userId, borrowerName, borrowerIdNumber,
+                    outstandingUnits.intValue(), outstandingLoans, overdue,
+                    unresolvedDamage, fines.overdueCount(), money(fines.overdueBalance()),
+                    fines.damageCount(), money(fines.damageBalance()), unprocessed, reasons);
         }
     }
 
@@ -1139,6 +1170,8 @@ public final class BorrowDao {
         if (!includeArchived) {
             sql.append(" AND COALESCE(t.is_deleted, FALSE) = FALSE"
                     + " AND COALESCE(t.is_archived, FALSE) = FALSE");
+        } else {
+            sql.append(" AND COALESCE(t.is_archived, FALSE) = TRUE");
         }
         sql.append(" ORDER BY t.requested_at, t.transaction_id");
         return transactions(sql.toString(), (Object[]) statuses);

@@ -1,17 +1,5 @@
 package com.chemlab.ui;
 
-import com.chemlab.db.Database;
-import com.chemlab.db.DatabaseProvisioner;
-import com.chemlab.db.DbSettings;
-import com.chemlab.deploy.AppLog;
-
-import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JDialog;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JPasswordField;
-import javax.swing.JTextField;
 import java.awt.BorderLayout;
 import java.awt.Cursor;
 import java.awt.Dimension;
@@ -21,6 +9,19 @@ import java.awt.GridBagLayout;
 import java.awt.Window;
 import java.io.IOException;
 import java.sql.SQLException;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JPasswordField;
+import javax.swing.JTextField;
+
+import com.chemlab.db.Database;
+import com.chemlab.db.DatabaseProvisioner;
+import com.chemlab.db.DbSettings;
+import com.chemlab.deploy.AppLog;
 
 /**
  * First-run (and later) editor for the external MySQL connection.

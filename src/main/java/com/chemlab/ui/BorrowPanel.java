@@ -95,7 +95,7 @@ public final class BorrowPanel extends JPanel implements Refreshable {
     private final JTable detailTable = Ui.table(detailModel);
     private final JPanel detailBody = new JPanel(new CardLayout());
     private final JButton cancelButton = Ui.secondary("Cancel request");
-    private final JCheckBox showArchived = new JCheckBox("Show archived");
+    private final JCheckBox showArchived = new JCheckBox("Archived records");
     private final JButton archiveButton = Ui.secondary("Archive request");
     private final JButton restoreButton = Ui.secondary("Restore request");
 
@@ -158,6 +158,23 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             catalogTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(catalogTable, viewRow -> {
+            int modelRow = catalogTable.convertRowIndexToModel(viewRow);
+            Object idValue = catalogModel.getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer compositeId)) {
+                return null;
+            }
+            CatalogEntry entry = catalogById.get(compositeId);
+            if (entry == null) {
+                return null;
+            }
+            return "Item name: " + entry.name()
+                    + "\nType: " + (entry.apparatus() ? "Apparatus" : "Reagent")
+                    + "\nCategory: " + (entry.category() == null || entry.category().isBlank() ? "-" : entry.category())
+                    + "\nAvailable: " + Ui.text(entry.available()) + (entry.unit() == null ? "" : " " + entry.unit())
+                    + "\nStatus: " + entry.note();
+        });
+
         catalogTable.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent event) {
@@ -330,6 +347,27 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             requestTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(requestTable, viewRow -> {
+            int modelRow = requestTable.convertRowIndexToModel(viewRow);
+            Object idValue = requestModel.getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            BorrowTransaction transaction = requestsById.get(id);
+            if (transaction == null) {
+                return null;
+            }
+            return "Transaction ID: " + transaction.id()
+                    + "\nTransaction number: " + transaction.number()
+                    + "\nBorrower name: " + transaction.borrowerName()
+                    + "\nBorrower ID: " + (transaction.borrowerIdNumber() == null ? "-" : transaction.borrowerIdNumber())
+                    + "\nStatus: " + transaction.displayStatus()
+                    + "\nRequested: " + Ui.dateTime(transaction.requestedAt())
+                    + "\nDue date: " + Ui.date(transaction.expectedReturnDate())
+                    + "\nItems: " + transaction.lineCount()
+                    + "\nOutstanding quantity: " + Ui.text(transaction.outstandingUnits());
+        });
+
         requestTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 loadRequestDetails();
@@ -360,6 +398,16 @@ public final class BorrowPanel extends JPanel implements Refreshable {
         title.setForeground(Ui.TEXT);
         head.add(title, BorderLayout.WEST);
         card.add(head, BorderLayout.NORTH);
+
+        HoverPreview.install(detailTable, viewRow -> {
+            int modelRow = detailTable.convertRowIndexToModel(viewRow);
+            return "Item: " + detailModel.getValueAt(modelRow, 1)
+                    + "\nType: " + detailModel.getValueAt(modelRow, 2)
+                    + "\nRequested quantity: " + detailModel.getValueAt(modelRow, 3)
+                    + "\nReturned quantity: " + detailModel.getValueAt(modelRow, 4)
+                    + "\nOutstanding quantity: " + detailModel.getValueAt(modelRow, 5)
+                    + "\nCondition on return: " + detailModel.getValueAt(modelRow, 6);
+        });
 
         detailBody.setOpaque(false);
         detailBody.add(Ui.scroll(detailTable), "table");
@@ -475,6 +523,10 @@ public final class BorrowPanel extends JPanel implements Refreshable {
             due = LocalDate.parse(dueField.getText().trim());
         } catch (DateTimeParseException e) {
             Ui.error(this, "Use yyyy-MM-dd for the expected return date, for example 2026-12-20.");
+            return;
+        }
+        if (due.isBefore(LocalDate.now())) {
+            Ui.error(this, "The expected return date cannot be in the past.\nChoose today or a later date.");
             return;
         }
         if (!Ui.confirm(this, "Submit " + cart.size() + " item line(s) for laboratory review?")) {

@@ -46,7 +46,10 @@ public final class DatabaseProvisioner {
             "db/migrations/002_workflow.sql",
             "db/migrations/003_soft_delete.sql",
             "db/migrations/004_user_contact_and_id.sql",
-            "db/migrations/005_fines.sql");
+            "db/migrations/005_fines.sql",
+            "db/migrations/006_payment_deadline_and_extensions.sql",
+            "db/migrations/007_archive_fines_and_damage.sql",
+            "db/migrations/008_tutorial_completions.sql");
 
     private static final String ACCOUNT_SCRIPT = "db/create_app_user.sql";
 

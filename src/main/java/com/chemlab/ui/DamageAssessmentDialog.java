@@ -62,6 +62,25 @@ final class DamageAssessmentDialog extends JDialog {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            DamageReport report = loaded.get(id);
+            if (report == null) {
+                return null;
+            }
+            return "Report ID: " + report.id()
+                    + "\nTransaction: " + (report.transactionNumber() == null ? "-" : report.transactionNumber())
+                    + "\nItem name: " + report.itemName()
+                    + "\nDamage description: " + (report.notes() == null || report.notes().isBlank() ? "-" : report.notes())
+                    + "\nAssessment status: " + report.statusLabel()
+                    + "\nReported by: " + report.reportedBy()
+                    + "\nReported at: " + Ui.dateTime(report.reportedAt());
+        });
+
         body.setOpaque(false);
         body.add(Ui.scroll(table), BorderLayout.CENTER);
         body.add(Ui.emptyState("No open damage reports",

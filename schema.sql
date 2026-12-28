@@ -164,6 +164,9 @@ CREATE TABLE IF NOT EXISTS damage_reports (
     assessed_by       INT NULL,
     assessed_at       DATETIME NULL,
     assessment_notes  VARCHAR(500) NULL,
+    is_archived       BOOLEAN NOT NULL DEFAULT FALSE,
+    archived_at       DATETIME NULL,
+    archived_by       INT NULL,
     CONSTRAINT fk_dmg_tx FOREIGN KEY (transaction_id)
         REFERENCES borrow_transactions(transaction_id),
     CONSTRAINT fk_dmg_detail FOREIGN KEY (detail_id)
@@ -171,6 +174,8 @@ CREATE TABLE IF NOT EXISTS damage_reports (
     CONSTRAINT fk_dmg_item FOREIGN KEY (apparatus_item_id)
         REFERENCES apparatus_items(item_id),
     CONSTRAINT fk_dmg_user FOREIGN KEY (reported_by) REFERENCES users(user_id),
+    CONSTRAINT fk_damage_archiver FOREIGN KEY (archived_by)
+        REFERENCES users(user_id),
     CONSTRAINT chk_dmg_qty CHECK (quantity > 0)
 ) ENGINE=InnoDB;
 
@@ -212,6 +217,10 @@ CREATE TABLE IF NOT EXISTS fines (
     waived_by         INT NULL,
     waived_at         DATETIME NULL,
     waiver_reason     VARCHAR(500) NULL,
+    payment_deadline  DATE NULL,
+    is_archived       BOOLEAN NOT NULL DEFAULT FALSE,
+    archived_at       DATETIME NULL,
+    archived_by       INT NULL,
     CONSTRAINT fk_fine_borrower FOREIGN KEY (borrower_id)
         REFERENCES users(user_id),
     CONSTRAINT fk_fine_tx FOREIGN KEY (transaction_id)
@@ -225,6 +234,8 @@ CREATE TABLE IF NOT EXISTS fines (
     CONSTRAINT fk_fine_assessor FOREIGN KEY (assessed_by)
         REFERENCES users(user_id),
     CONSTRAINT fk_fine_waiver FOREIGN KEY (waived_by)
+        REFERENCES users(user_id),
+    CONSTRAINT fk_fine_archiver FOREIGN KEY (archived_by)
         REFERENCES users(user_id),
     CONSTRAINT chk_fine_amounts CHECK (
         amount >= 0 AND amount_paid >= 0 AND amount_paid <= amount
@@ -253,6 +264,21 @@ CREATE TABLE IF NOT EXISTS fine_payments (
     CONSTRAINT chk_payment_amount CHECK (amount > 0),
     INDEX idx_payment_fine (fine_id),
     INDEX idx_payment_date (payment_date)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS fine_payment_extensions (
+    extension_id     INT AUTO_INCREMENT PRIMARY KEY,
+    fine_id          INT NOT NULL,
+    previous_deadline DATE NULL,
+    new_deadline     DATE NOT NULL,
+    reason           VARCHAR(500) NOT NULL,
+    extended_by      INT NOT NULL,
+    extended_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fpe_fine FOREIGN KEY (fine_id)
+        REFERENCES fines(fine_id) ON DELETE CASCADE,
+    CONSTRAINT fk_fpe_user FOREIGN KEY (extended_by)
+        REFERENCES users(user_id),
+    INDEX idx_fpe_fine (fine_id, extended_at)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -397,5 +423,19 @@ INSERT IGNORE INTO transaction_details
 
 -- Note: the seeded reagent quantities are the balances *after* the demo transaction
 -- was dispensed, so TXN-0001 is already reflected in reagents.quantity_available.
+-- ---------------------------------------------------------------------
+-- Module: first-time borrower tutorial completion tracking
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tutorial_completions (
+    completion_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    feature_key VARCHAR(60) NOT NULL,
+    completed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_tutorial_user FOREIGN KEY (user_id)
+        REFERENCES users(user_id) ON DELETE CASCADE,
+    UNIQUE KEY uq_tutorial_user_feature (user_id, feature_key)
+) ENGINE=InnoDB;
+
 -- Seed statements use INSERT IGNORE so the script can be re-run; that also means a
 -- rejected seed row is skipped silently. Check the row counts above after seeding.
+

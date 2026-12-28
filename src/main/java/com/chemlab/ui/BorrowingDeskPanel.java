@@ -72,7 +72,7 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
             "Requests waiting for a decision");
     private final DeskTab releaseTab = new DeskTab("Ready to release",
             "Approved requests waiting for hand-over");
-    private final JCheckBox showArchivedRelease = new JCheckBox("Show archived");
+    private final JCheckBox showArchivedRelease = new JCheckBox("Archived records");
     private final DeskTab returnTab = new DeskTab("Active borrowings",
             "Released items waiting for return inspection");
 
@@ -230,6 +230,7 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
             if (owner instanceof MainFrame frame) {
                 frame.refreshModule("apparatus");
                 frame.refreshModule("reagents");
+                frame.refreshModule("clearance");
             }
         } catch (SQLException e) {
             Ui.error(this, "Could not release the items:\n" + e.getMessage());
@@ -328,6 +329,26 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             damageTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+
+        HoverPreview.install(damageTable, viewRow -> {
+            int modelRow = damageTable.convertRowIndexToModel(viewRow);
+            Object idValue = damageModel.getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            DamageReport report = damageById.get(id);
+            if (report == null) {
+                return null;
+            }
+            return "Report ID: " + report.id()
+                    + "\nTransaction: " + (report.transactionNumber() == null ? "-" : report.transactionNumber())
+                    + "\nBorrower: " + report.reportedBy()
+                    + "\nItem name: " + report.itemName()
+                    + "\nDamage description: " + (report.notes() == null || report.notes().isBlank() ? "-" : report.notes())
+                    + "\nAssessment status: " + report.statusLabel()
+                    + "\nAssociated fine: " + (report.settled() ? "Settled" : "Open")
+                    + "\nSettlement status: " + report.statusLabel();
+        });
 
         damageBody.setOpaque(false);
         damageBody.add(Ui.scroll(damageTable), "table");
@@ -668,6 +689,26 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
             for (int i = 0; i < widths.length; i++) {
                 listTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
             }
+            HoverPreview.install(listTable, viewRow -> {
+                int modelRow = listTable.convertRowIndexToModel(viewRow);
+                Object idValue = listModel.getValueAt(modelRow, 0);
+                if (!(idValue instanceof Integer id)) {
+                    return null;
+                }
+                BorrowTransaction transaction = loaded.get(id);
+                if (transaction == null) {
+                    return null;
+                }
+                return "Transaction ID: " + transaction.id()
+                        + "\nTransaction number: " + transaction.number()
+                        + "\nBorrower: " + transaction.borrowerName()
+                        + "\nBorrower ID: " + (transaction.borrowerIdNumber() == null ? "-" : transaction.borrowerIdNumber())
+                        + "\nStatus: " + transaction.displayStatus()
+                        + "\nDue date: " + Ui.date(transaction.expectedReturnDate())
+                        + "\nItems: " + transaction.lineCount()
+                        + "\nOutstanding quantity: " + Ui.text(transaction.outstandingUnits());
+            });
+
             listTable.getSelectionModel().addListSelectionListener(event -> {
                 if (!event.getValueIsAdjusting()) {
                     loadDetails();
@@ -691,6 +732,31 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
             detailTitle.setForeground(Ui.TEXT);
             detailHead.add(detailTitle, BorderLayout.WEST);
             detailCard.add(detailHead, BorderLayout.NORTH);
+
+            HoverPreview.install(detailTable, viewRow -> {
+                int modelRow = detailTable.convertRowIndexToModel(viewRow);
+                Object idValue = detailModel.getValueAt(modelRow, 0);
+                if (!(idValue instanceof Integer detailId)) {
+                    return null;
+                }
+                TransactionDetail detail = detailsById.get(detailId);
+                if (detail == null) {
+                    return null;
+                }
+                BorrowTransaction transaction = loaded.get(detail.transactionId());
+                StringBuilder builder = new StringBuilder();
+                builder.append("Item: ").append(detail.name())
+                        .append("\nType: ").append(detail.typeLabel())
+                        .append("\nRequested quantity: ").append(Ui.text(detail.quantity()))
+                        .append("\nReturned quantity: ").append(Ui.text(detail.quantityReturned()))
+                        .append("\nOutstanding quantity: ").append(detail.outstandingText())
+                        .append("\nCondition on return: ").append(detail.conditionOnReturn() == null || detail.conditionOnReturn().isBlank() ? "Not returned yet" : detail.conditionOnReturn());
+                if (transaction != null) {
+                    builder.append("\nTransaction: ").append(transaction.number())
+                            .append("\nBorrower: ").append(transaction.borrowerName());
+                }
+                return builder.toString();
+            });
 
             detailBody.setOpaque(false);
             detailBody.add(Ui.scroll(detailTable), "table");
@@ -932,6 +998,8 @@ public final class BorrowingDeskPanel extends JPanel implements Refreshable {
                 Window owner = getOwner();
                 if (owner instanceof MainFrame frame) {
                     frame.refreshModule("apparatus");
+                    frame.refreshModule("overdue");
+                    frame.refreshModule("clearance");
                 }
                 dispose();
             } catch (SQLException e) {

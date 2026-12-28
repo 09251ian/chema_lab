@@ -105,6 +105,23 @@ public final class UsersPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            User account = loaded.get(id);
+            if (account == null) {
+                return null;
+            }
+            return "Full name: " + account.fullName()
+                    + "\nAccount ID: " + account.id()
+                    + "\nRole: " + account.role().label()
+                    + "\nUsername: " + account.username()
+                    + "\nAccount status: " + (account.active() ? "Active" : "Deactivated");
+        });
+
         table.getSelectionModel().addListSelectionListener(event -> {
             if (event.getValueIsAdjusting()) {
                 return;

@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BorrowWorkflowTest {
 
     private static final int TECHNICIAN_ID = 2;
-    private static final int BORROWER_ID = 4;
+    private static final int BORROWER_ID = 334;
     private static final String SUFFIX = String.valueOf(System.nanoTime());
 
     private final List<Integer> apparatusIds = new ArrayList<>();
@@ -233,13 +233,13 @@ class BorrowWorkflowTest {
     }
 
     private ApparatusItem apparatus() throws SQLException {
-        return ApparatusDao.list(true, "").stream()
+        return ApparatusDao.list(false, "").stream()
                 .filter(item -> item.id() == apparatusId)
                 .findFirst().orElseThrow(() -> new AssertionError("apparatus missing"));
     }
 
     private static BigDecimal reagentQuantity(int id) throws SQLException {
-        return ReagentDao.list(true, "").stream()
+        return ReagentDao.list(false, "").stream()
                 .filter(reagent -> reagent.id() == id)
                 .findFirst().orElseThrow(() -> new AssertionError("reagent missing"))
                 .quantity();

@@ -235,6 +235,17 @@ public final class ReportsPanel extends JPanel implements Refreshable {
             model.addRow(row.toArray());
         }
         JTable table = Ui.table(model);
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            StringBuilder builder = new StringBuilder();
+            for (int column = 0; column < model.getColumnCount(); column++) {
+                builder.append(model.getColumnName(column))
+                        .append(": ")
+                        .append(model.getValueAt(modelRow, column))
+                        .append("\n");
+            }
+            return builder.toString().trim();
+        });
         tableBody.removeAll();
         tableBody.add(Ui.scroll(table), BorderLayout.CENTER);
         tableBody.revalidate();

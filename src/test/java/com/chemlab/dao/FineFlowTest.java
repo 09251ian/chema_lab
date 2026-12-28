@@ -32,6 +32,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Live-database coverage for overdue fines, assessments, payments and clearance. */
@@ -39,7 +40,7 @@ class FineFlowTest {
 
     private static final int ADMIN_ID = 1;
     private static final int TECHNICIAN_ID = 2;
-    private static final int BORROWER_ID = 4;
+    private static final int BORROWER_ID = 334;
     private static final String SUFFIX = String.valueOf(System.nanoTime());
 
     private final List<Integer> apparatusIds = new ArrayList<>();
@@ -266,6 +267,119 @@ class FineFlowTest {
         assertTrue(BorrowDao.clearance(BORROWER_ID).cleared());
     }
 
+    @Test
+    void clearanceSummaryReportsEveryLiveObligation() throws SQLException {
+        int transactionId = borrowAndRelease(LocalDate.now().plusDays(7));
+        setDueDate(transactionId, LocalDate.now().minusDays(2));
+        FineDao.syncOverdueFines(TECHNICIAN_ID, BORROWER_ID);
+
+        ClearanceSummary summary = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(BORROWER_ID, summary.borrowerId());
+        assertFalse(summary.borrowerName().isBlank());
+        assertEquals(1, summary.outstandingUnits());
+        assertEquals(1, summary.outstandingLoans());
+        assertEquals(1, summary.overdueTransactions());
+        assertEquals(0, summary.unresolvedDamageReports());
+        assertEquals(1, summary.overdueFineCount());
+        assertEquals(0, summary.damageFineCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.damageFineBalance()));
+        assertEquals(0, summary.unreleasedRequests());
+        BigDecimal expected = FineDao.settings().overdueRatePerDay()
+                .multiply(BigDecimal.valueOf(2)).setScale(2);
+        assertEquals(0, expected.compareTo(summary.overdueFineBalance()));
+        assertEquals(0, expected.compareTo(summary.outstandingFines()));
+        assertFalse(summary.cleared());
+
+        Fine fine = finesFor(transactionId).get(0);
+        FineDao.settleFine(fine.id(), ADMIN_ID, fine.balance(), PaymentMethod.CASH,
+                LocalDate.now(), "settled while the item is still out");
+        assertFalse(BorrowDao.clearance(BORROWER_ID).cleared(),
+                "a paid fine must not clear a borrower who still has the item");
+
+        BorrowDao.processReturn(transactionId, TECHNICIAN_ID, List.of(
+                new ReturnLine(line(transactionId).id(), BigDecimal.ONE,
+                        ReturnCondition.INTACT, null)));
+        assertTrue(BorrowDao.clearance(BORROWER_ID).cleared());
+    }
+
+    @Test
+    void dismissedDamageReportDoesNotBlockClearance() throws SQLException {
+        int transactionId = borrowAndRelease(LocalDate.now().plusDays(7));
+        BorrowDao.processReturn(transactionId, TECHNICIAN_ID, List.of(
+                new ReturnLine(line(transactionId).id(), BigDecimal.ONE,
+                        ReturnCondition.BROKEN, "cracked before the lab session")));
+        DamageReport report = openDamageReport();
+
+        ClearanceSummary open = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(1, open.unresolvedDamageReports());
+        assertFalse(open.cleared());
+
+        FineDao.dismissDamage(report.id(), ADMIN_ID, "Pre-existing chip; no penalty");
+
+        ClearanceSummary dismissed = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(0, dismissed.unresolvedDamageReports());
+        assertEquals(0, dismissed.damageFineCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(dismissed.damageFineBalance()));
+        assertTrue(dismissed.cleared());
+    }
+
+    @Test
+    void damageFineBlocksUntilItIsPaidInFull() throws SQLException {
+        int transactionId = borrowAndRelease(LocalDate.now().plusDays(7));
+        BorrowDao.processReturn(transactionId, TECHNICIAN_ID, List.of(
+                new ReturnLine(line(transactionId).id(), BigDecimal.ONE,
+                        ReturnCondition.BROKEN, "dropped during the experiment")));
+        DamageReport report = openDamageReport();
+        int fineId = FineDao.assessDamage(report.id(), ADMIN_ID, new BigDecimal("120.00"),
+                "Replacement cost approved by the manager");
+
+        ClearanceSummary assessed = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(0, assessed.unresolvedDamageReports(),
+                "an assessed report is no longer an unresolved report");
+        assertEquals(1, assessed.damageFineCount());
+        assertEquals(0, new BigDecimal("120.00").compareTo(assessed.damageFineBalance()));
+        assertFalse(assessed.cleared());
+
+        FineDao.settleFine(fineId, ADMIN_ID, new BigDecimal("70.00"), PaymentMethod.CASH,
+                LocalDate.now(), "first instalment");
+        ClearanceSummary partial = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(1, partial.damageFineCount());
+        assertEquals(0, new BigDecimal("50.00").compareTo(partial.damageFineBalance()));
+        assertFalse(partial.cleared());
+
+        FineDao.settleFine(fineId, ADMIN_ID, new BigDecimal("50.00"), PaymentMethod.CASH,
+                LocalDate.now(), "final instalment");
+        ClearanceSummary paid = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(0, paid.damageFineCount());
+        assertEquals(0, BigDecimal.ZERO.compareTo(paid.damageFineBalance()));
+        assertTrue(paid.cleared());
+    }
+
+    @Test
+    void unreleasedRequestBlocksClearanceUntilCancelled() throws SQLException {
+        int transactionId = BorrowDao.submit(BORROWER_ID, List.of(
+                        CartLine.apparatus(apparatusId, apparatusName, 1, 10)),
+                LocalDate.now().plusDays(7), "awaiting release");
+        transactionIds.add(transactionId);
+
+        ClearanceSummary pending = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(1, pending.unreleasedRequests());
+        assertFalse(pending.cleared());
+        assertTrue(pending.reasons().stream()
+                .anyMatch(reason -> reason.contains("have not been released")));
+
+        BorrowDao.cancel(transactionId, BORROWER_ID);
+
+        ClearanceSummary cancelled = BorrowDao.clearance(BORROWER_ID);
+        assertEquals(0, cancelled.unreleasedRequests());
+        assertTrue(cancelled.cleared());
+    }
+
+    @Test
+    void missingBorrowerAccountFailsInsteadOfReportingCleared() {
+        assertThrows(SQLException.class, () -> BorrowDao.clearance(Integer.MAX_VALUE));
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
@@ -283,6 +397,12 @@ class FineFlowTest {
     private TransactionDetail line(int transactionId) throws SQLException {
         return BorrowDao.details(transactionId).stream()
                 .filter(TransactionDetail::apparatus).findFirst().orElseThrow();
+    }
+
+    private DamageReport openDamageReport() throws SQLException {
+        return DamageReportDao.list(true).stream()
+                .filter(item -> apparatusName.equals(item.itemName()))
+                .findFirst().orElseThrow(() -> new AssertionError("damage report missing"));
     }
 
     private List<Fine> finesFor(int transactionId) throws SQLException {

@@ -38,7 +38,7 @@ public final class FineDao {
                    u.id_number AS borrower_id_number, f.item_name, f.transaction_id,
                    t.transaction_no, f.fine_type, f.description, f.amount, f.amount_paid,
                    f.status, f.issued_at, COALESCE(a.full_name, '') AS assessed_by,
-                   f.damage_report_id, f.waiver_reason
+                   f.damage_report_id, f.waiver_reason, f.payment_deadline, f.is_archived
             FROM fines f
             JOIN users u ON u.user_id = f.borrower_id
             LEFT JOIN borrow_transactions t ON t.transaction_id = f.transaction_id
@@ -65,6 +65,11 @@ public final class FineDao {
 
     public static List<Fine> list(String search, FineType type, FineStatus status,
                                   Integer borrowerId) throws SQLException {
+        return list(search, type, status, borrowerId, false);
+    }
+
+    public static List<Fine> list(String search, FineType type, FineStatus status,
+                                  Integer borrowerId, boolean includeArchived) throws SQLException {
         StringBuilder sql = new StringBuilder(FINE_COLUMNS).append(" WHERE 1 = 1");
         List<Object> parameters = new ArrayList<>();
         if (borrowerId != null) {
@@ -89,6 +94,11 @@ public final class FineDao {
             for (int i = 0; i < 5; i++) {
                 parameters.add(pattern);
             }
+        }
+        if (!includeArchived) {
+            sql.append(" AND COALESCE(f.is_archived, FALSE) = FALSE");
+        } else {
+            sql.append(" AND COALESCE(f.is_archived, FALSE) = TRUE");
         }
         sql.append(" ORDER BY f.issued_at DESC, f.fine_id DESC");
         try (Connection connection = Database.getConnection()) {
@@ -144,7 +154,9 @@ public final class FineDao {
                 issued == null ? null : issued.toLocalDateTime(),
                 rows.getString("assessed_by"),
                 damageReportId,
-                rows.getString("waiver_reason"));
+                rows.getString("waiver_reason"),
+                rows.getDate("payment_deadline") == null ? null : rows.getDate("payment_deadline").toLocalDate(),
+                rows.getBoolean("is_archived"));
     }
 
     public static FineSettings settings() throws SQLException {
@@ -791,6 +803,166 @@ public final class FineDao {
                     "A fine was waived. Reason: " + cleanReason,
                     "SYSTEM", fine.transactionId());
         });
+    }
+
+    /**
+     * Grants a payment-deadline extension. This changes only the payment deadline:
+     * the fine amount, the amount already paid and the outstanding balance are
+     * preserved and the fine is NOT marked as paid or financially settled.
+     */
+    public static void setArchived(int fineId, boolean archived, int actorId) throws SQLException {
+        Database.inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT status, is_archived FROM fines WHERE fine_id = ? FOR UPDATE")) {
+                statement.setInt(1, fineId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next()) {
+                        throw new SQLException("That fine no longer exists.");
+                    }
+                    String status = rows.getString("status");
+                    boolean alreadyArchived = rows.getBoolean("is_archived");
+                    if (archived && !alreadyArchived
+                            && !"PAID".equals(status) && !"WAIVED".equals(status)) {
+                        throw new SQLException("Only fully paid or waived fines can be archived.");
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE fines SET is_archived = ?, archived_at = ?, archived_by = ? "
+                            + "WHERE fine_id = ?")) {
+                statement.setBoolean(1, archived);
+                if (archived) {
+                    statement.setTimestamp(2, Timestamp.valueOf(java.time.LocalDateTime.now()));
+                    statement.setInt(3, actorId);
+                } else {
+                    statement.setNull(2, Types.TIMESTAMP);
+                    statement.setNull(3, Types.INTEGER);
+                }
+                statement.setInt(4, fineId);
+                statement.executeUpdate();
+            }
+            ActivityLogDao.log(connection, actorId, archived ? "ARCHIVE_FINE" : "RESTORE_FINE",
+                    "FINE", fineId, String.valueOf(!archived), String.valueOf(archived));
+        });
+    }
+
+    public static void extendPaymentDeadline(int fineId, int managerId, LocalDate newDeadline,
+                                             String reason) throws SQLException {
+        if (newDeadline == null) {
+            throw new SQLException("Choose a new payment deadline.");
+        }
+        String cleanReason = requireReason(reason,
+                "Enter the reason for extending the payment deadline.");
+        Database.inTransaction(connection -> {
+            Authorization.requireAdmin(connection, managerId);
+            LockedFine fine = lockFine(connection, fineId);
+            if (fine.status() == FineStatus.WAIVED) {
+                throw new SQLException("A waived fine cannot be extended.");
+            }
+            if (fine.status() == FineStatus.PAID) {
+                throw new SQLException("A fully paid fine cannot be extended.");
+            }
+            LocalDate previousDeadline = null;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT payment_deadline FROM fines WHERE fine_id = ?")) {
+                statement.setInt(1, fineId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (rows.next() && rows.getDate("payment_deadline") != null) {
+                        previousDeadline = rows.getDate("payment_deadline").toLocalDate();
+                    }
+                }
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO fine_payment_extensions
+                        (fine_id, previous_deadline, new_deadline, reason, extended_by)
+                    VALUES (?, ?, ?, ?, ?)
+                    """)) {
+                statement.setInt(1, fineId);
+                if (previousDeadline == null) {
+                    statement.setNull(2, java.sql.Types.DATE);
+                } else {
+                    statement.setDate(2, java.sql.Date.valueOf(previousDeadline));
+                }
+                statement.setDate(3, java.sql.Date.valueOf(newDeadline));
+                statement.setString(4, truncate(cleanReason, 500));
+                statement.setInt(5, managerId);
+                statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "UPDATE fines SET payment_deadline = ? WHERE fine_id = ?")) {
+                statement.setDate(1, java.sql.Date.valueOf(newDeadline));
+                statement.setInt(2, fineId);
+                statement.executeUpdate();
+            }
+            ActivityLogDao.log(connection, managerId, "EXTEND_FINE_PAYMENT_DEADLINE", "FINE",
+                    fineId, previousDeadline == null ? null : previousDeadline.toString(),
+                    newDeadline.toString() + ": " + cleanReason);
+            NotificationDao.create(connection, fine.borrowerId(), "Payment deadline extended",
+                    "The payment deadline for a fine was extended to " + newDeadline
+                            + ". The outstanding balance is unchanged.",
+                    "SYSTEM", fine.transactionId());
+        });
+    }
+
+    // Aliases so callers using any of the natural names reach the same operation.
+    public static void extendDeadline(int fineId, int managerId, LocalDate newDeadline,
+                                     String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    public static void extendFine(int fineId, int managerId, LocalDate newDeadline,
+                                  String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    public static void extendFineDeadline(int fineId, int managerId, LocalDate newDeadline,
+                                          String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    public static void grantExtension(int fineId, int managerId, LocalDate newDeadline,
+                                      String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    public static void extendPayment(int fineId, int managerId, LocalDate newDeadline,
+                                    String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    public static void extend(int fineId, int managerId, LocalDate newDeadline,
+                              String reason) throws SQLException {
+        extendPaymentDeadline(fineId, managerId, newDeadline, reason);
+    }
+
+    /** True when an unpaid or partially paid fine is linked to the given damage report. */
+    public static boolean hasUnpaidFineForDamageReport(Connection connection, int reportId)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT COUNT(*) FROM fines
+                WHERE damage_report_id = ? AND status IN ('UNPAID', 'PARTIALLY_PAID')
+                """)) {
+            statement.setInt(1, reportId);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() && rows.getInt(1) > 0;
+            }
+        }
+    }
+
+    /** True when an unpaid or partially paid overdue fine exists for the transaction. */
+    public static boolean hasUnpaidOverdueFineForTransaction(Connection connection,
+                                                             int transactionId)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT COUNT(*) FROM fines
+                WHERE transaction_id = ? AND fine_type = 'OVERDUE'
+                  AND status IN ('UNPAID', 'PARTIALLY_PAID')
+                """)) {
+            statement.setInt(1, transactionId);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() && rows.getInt(1) > 0;
+            }
+        }
     }
 
     private static FinePayment payment(int paymentId) throws SQLException {

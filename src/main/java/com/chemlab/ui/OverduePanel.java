@@ -99,6 +99,27 @@ public final class OverduePanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            BorrowTransaction transaction = loaded.get(id);
+            if (transaction == null) {
+                return null;
+            }
+            return "Transaction ID: " + transaction.id()
+                    + "\nTransaction number: " + transaction.number()
+                    + "\nBorrower name: " + transaction.borrowerName()
+                    + "\nBorrower ID: " + (transaction.borrowerIdNumber() == null ? "-" : transaction.borrowerIdNumber())
+                    + "\nReleased: " + Ui.dateTime(transaction.releaseDate())
+                    + "\nDue date: " + Ui.date(transaction.expectedReturnDate())
+                    + "\nDays overdue: " + transaction.daysOverdue()
+                    + "\nOutstanding quantity: " + Ui.text(transaction.outstandingUnits())
+                    + "\nStatus: " + transaction.displayStatus();
+        });
+
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 loadDetails();
@@ -147,6 +168,16 @@ public final class OverduePanel extends JPanel implements Refreshable {
         title.setForeground(Ui.TEXT);
         head.add(title, BorderLayout.WEST);
         card.add(head, BorderLayout.NORTH);
+
+        HoverPreview.install(detailTable, viewRow -> {
+            int modelRow = detailTable.convertRowIndexToModel(viewRow);
+            return "Item: " + detailModel.getValueAt(modelRow, 1)
+                    + "\nType: " + detailModel.getValueAt(modelRow, 2)
+                    + "\nRequested quantity: " + detailModel.getValueAt(modelRow, 3)
+                    + "\nReturned quantity: " + detailModel.getValueAt(modelRow, 4)
+                    + "\nOutstanding quantity: " + detailModel.getValueAt(modelRow, 5)
+                    + "\nCondition on return: " + detailModel.getValueAt(modelRow, 6);
+        });
 
         detailBody.setOpaque(false);
         detailBody.add(Ui.scroll(detailTable), "table");

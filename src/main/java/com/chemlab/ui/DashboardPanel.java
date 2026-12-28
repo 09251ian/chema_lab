@@ -134,11 +134,28 @@ public final class DashboardPanel extends JPanel implements Refreshable {
         activityTable.getColumnModel().getColumn(2).setPreferredWidth(220);
         activityTable.getColumnModel().getColumn(3).setPreferredWidth(110);
 
+        HoverPreview.install(activityTable, viewRow -> {
+            int modelRow = activityTable.convertRowIndexToModel(viewRow);
+            return "Activity: " + activityModel.getValueAt(modelRow, 0)
+                    + "\nRecord: " + activityModel.getValueAt(modelRow, 1)
+                    + "\nBy: " + activityModel.getValueAt(modelRow, 2)
+                    + "\nWhen: " + activityModel.getValueAt(modelRow, 3);
+        });
+
         requestTable.getColumnModel().getColumn(1).setCellRenderer(new BadgeRenderer());
         int[] widths = {120, 150, 140, 140, 120};
         for (int i = 0; i < widths.length; i++) {
             requestTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+
+        HoverPreview.install(requestTable, viewRow -> {
+            int modelRow = requestTable.convertRowIndexToModel(viewRow);
+            return "Transaction number: " + requestModel.getValueAt(modelRow, 0)
+                    + "\nStatus: " + requestModel.getValueAt(modelRow, 1)
+                    + "\nRequested: " + requestModel.getValueAt(modelRow, 2)
+                    + "\nDue date: " + requestModel.getValueAt(modelRow, 3)
+                    + "\nOutstanding quantity: " + requestModel.getValueAt(modelRow, 4);
+        });
 
         feedBody.setOpaque(false);
         feedBody.add(Ui.scroll(activityTable), "activity");

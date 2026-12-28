@@ -29,7 +29,7 @@ public final class ApparatusDao {
 
     public static List<ApparatusItem> list(boolean includeArchived, String search) throws SQLException {
         StringBuilder sql = new StringBuilder(COLUMNS).append(" WHERE ");
-        sql.append(includeArchived ? "1 = 1" : "is_archived = FALSE");
+        sql.append(includeArchived ? "is_archived = TRUE" : "is_archived = FALSE");
         boolean filtered = search != null && !search.isBlank();
         if (filtered) {
             sql.append(" AND (name LIKE ? ESCAPE '!' OR category LIKE ? ESCAPE '!'"

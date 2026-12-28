@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BorrowSoftDeleteTest {
 
     private static final int TECHNICIAN_ID = 2;
-    private static final int BORROWER_ID = 3;
+    private static final int BORROWER_ID = 333;
     private static final String SUFFIX = String.valueOf(System.nanoTime());
 
     private int apparatusId;

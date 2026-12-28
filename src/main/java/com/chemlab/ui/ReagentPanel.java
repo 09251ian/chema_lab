@@ -50,7 +50,7 @@ public final class ReagentPanel extends JPanel implements Refreshable {
     private final DefaultTableModel model = Ui.readOnlyModel(COLUMNS);
     private final JTable table = Ui.table(model);
     private final Ui.SearchBox search = Ui.searchBox("Search by name, formula or concentration");
-    private final JCheckBox showArchived = new JCheckBox("Show archived");
+    private final JCheckBox showArchived = new JCheckBox("Archived records");
     private final Ui.Pill countLabel = Ui.pill("0 records", Ui.MUTED, Ui.SLATE_TINT);
     private final JPanel body = new JPanel(new CardLayout());
     private final Map<Integer, Reagent> loaded = new HashMap<>();
@@ -138,6 +138,27 @@ public final class ReagentPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            Reagent item = loaded.get(id);
+            if (item == null) {
+                return null;
+            }
+            return "Item name: " + item.name()
+                    + "\nFormula: " + (item.formula() == null || item.formula().isBlank() ? "-" : item.formula())
+                    + "\nConcentration: " + (item.concentration() == null || item.concentration().isBlank() ? "-" : item.concentration())
+                    + "\nTotal quantity: " + plain(item.quantity()) + " " + item.unit()
+                    + "\nAvailable quantity: " + plain(item.quantity()) + " " + item.unit()
+                    + "\nMinimum stock: " + plain(item.minStock())
+                    + "\nExpiration: " + (item.expiration() == null ? "-" : item.expiration().toString())
+                    + "\nItem condition: " + (item.contaminated() ? "Contaminated" : "Normal")
+                    + "\nInventory status: " + (item.archived() ? "Archived" : item.status());
+        });
 
         body.setOpaque(false);
         body.add(Ui.scroll(table), "table");

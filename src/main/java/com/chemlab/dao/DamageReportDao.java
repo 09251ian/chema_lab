@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.chemlab.db.Database;
+import com.chemlab.dao.FineDao;
 import com.chemlab.model.DamageReport;
 import com.chemlab.security.Authorization;
 
@@ -55,6 +56,10 @@ public final class DamageReportDao {
     public static void settle(int reportId, int actorId) throws SQLException {
         Database.inTransaction(connection -> {
             Authorization.requireStaff(connection, actorId);
+            if (FineDao.hasUnpaidFineForDamageReport(connection, reportId)) {
+                throw new SQLException("This damage report cannot be settled while its "
+                        + "assessed fine remains unpaid. Settle the fine in full first.");
+            }
             try (PreparedStatement statement = connection.prepareStatement("""
                     UPDATE damage_reports SET is_settled = TRUE
                     WHERE report_id = ? AND is_settled = FALSE

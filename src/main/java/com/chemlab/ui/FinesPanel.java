@@ -12,6 +12,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -35,6 +36,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +67,9 @@ public final class FinesPanel extends JPanel implements Refreshable {
     private final Ui.SearchBox search = Ui.searchBox("Search borrower, ID, item, transaction or description");
     private final JComboBox<String> typeBox = new JComboBox<>();
     private final JComboBox<String> statusBox = new JComboBox<>();
+    private final JCheckBox showArchived = new JCheckBox("Archived records");
+    private final JButton archiveButton = Ui.secondary("Archive");
+    private final JButton restoreButton = Ui.secondary("Restore");
     private final Ui.Pill count = Ui.pill("0 fines", Ui.MUTED, Ui.SLATE_TINT);
     private final JLabel balance = new JLabel("PHP 0.00");
     private final JLabel policy = new JLabel(" ");
@@ -165,6 +170,12 @@ public final class FinesPanel extends JPanel implements Refreshable {
         statusBox.setBackground(Ui.SURFACE);
         filters.add(typeBox);
         filters.add(statusBox);
+        showArchived.setOpaque(false);
+        showArchived.setFont(Ui.font(Font.PLAIN, 12f));
+        showArchived.setForeground(Ui.MUTED);
+        showArchived.setFocusPainted(false);
+        showArchived.addActionListener(event -> refresh());
+        filters.add(showArchived);
         bar.add(filters, BorderLayout.CENTER);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -175,15 +186,19 @@ public final class FinesPanel extends JPanel implements Refreshable {
             rate.addActionListener(event -> editRate());
             JButton damage = Ui.secondary("Damage assessment");
             damage.addActionListener(event -> openDamageAssessment());
-            JButton waive = Ui.secondary("Waive fine");
-            waive.addActionListener(event -> waiveSelected());
+            JButton adjust = Ui.secondary("Adjust fine");
+            adjust.addActionListener(event -> adjustSelected());
             JButton settle = Ui.primary("Settle fine");
             settle.addActionListener(event -> settleSelected());
             actions.add(rate);
             actions.add(damage);
-            actions.add(waive);
+            actions.add(adjust);
             actions.add(settle);
         }
+        archiveButton.addActionListener(event -> archiveSelected());
+        restoreButton.addActionListener(event -> restoreSelected());
+        actions.add(archiveButton);
+        actions.add(restoreButton);
         bar.add(actions, BorderLayout.EAST);
         return bar;
     }
@@ -215,6 +230,28 @@ public final class FinesPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            Fine fine = loaded.get(id);
+            if (fine == null) {
+                return null;
+            }
+            return "Fine ID: " + fine.id()
+                    + "\nBorrower: " + fine.borrowerName()
+                    + "\nBorrower ID: " + (fine.borrowerIdNumber() == null ? "-" : fine.borrowerIdNumber())
+                    + "\nFine type: " + fine.type().label()
+                    + "\nFine description: " + (fine.description() == null || fine.description().isBlank() ? "-" : fine.description())
+                    + "\nOriginal amount: " + Ui.money(fine.amount())
+                    + "\nAmount paid: " + Ui.money(fine.amountPaid())
+                    + "\nRemaining balance: " + Ui.money(fine.balance())
+                    + "\nPayment deadline: " + (fine.paymentDeadline() == null ? "-" : Ui.date(fine.paymentDeadline()))
+                    + "\nPayment status: " + fine.status().label()
+                    + "\nTransaction: " + (fine.transactionLabel() == null || fine.transactionLabel().isBlank() ? "-" : fine.transactionLabel());
+        });
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent event) {
@@ -271,6 +308,25 @@ public final class FinesPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             paymentTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+        HoverPreview.install(paymentTable, viewRow -> {
+            int modelRow = paymentTable.convertRowIndexToModel(viewRow);
+            Object idValue = paymentTable.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            FinePayment payment = payments.get(id);
+            if (payment == null) {
+                return null;
+            }
+            return "Payment reference: " + payment.referenceNo()
+                    + "\nPayment date: " + payment.paymentDate()
+                    + "\nFine: " + payment.itemName()
+                    + "\nAmount: " + Ui.money(payment.amount())
+                    + "\nMethod: " + payment.method().label()
+                    + "\nReceived by: " + payment.receivedBy()
+                    + "\nRemarks: " + (payment.remarks() == null || payment.remarks().isBlank() ? "-" : payment.remarks());
+        });
+
         paymentTable.getSelectionModel().addListSelectionListener(event ->
                 receiptButton.setEnabled(Ui.selectedId(paymentTable) != null));
         paymentTable.addMouseListener(new MouseAdapter() {
@@ -300,7 +356,7 @@ public final class FinesPanel extends JPanel implements Refreshable {
             FineType type = selectedType();
             FineStatus status = selectedStatus();
             List<Fine> fines = FineDao.list(search.field().getText(), type, status,
-                    canViewAll ? null : user.id());
+                    canViewAll ? null : user.id(), showArchived.isSelected());
             loaded.clear();
             model.setRowCount(0);
             for (Fine fine : fines) {
@@ -446,6 +502,23 @@ public final class FinesPanel extends JPanel implements Refreshable {
         dialog.setVisible(true);
     }
 
+    private void adjustSelected() {
+        Fine fine = selectedFine();
+        if (fine == null) {
+            return;
+        }
+        Object[] options = {"Extend payment deadline", "Waive fine", "Cancel"};
+        int choice = JOptionPane.showOptionDialog(this,
+                "Choose the adjustment for fine #" + fine.id() + ".",
+                "Adjust fine", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]);
+        if (choice == 0) {
+            extendSelected();
+        } else if (choice == 1) {
+            waiveSelected();
+        }
+    }
+
     private void waiveSelected() {
         if (!manager) {
             return;
@@ -471,6 +544,79 @@ public final class FinesPanel extends JPanel implements Refreshable {
         try {
             FineDao.waiveFine(fine.id(), user.id(), reason.getText());
             refreshAll();
+        } catch (SQLException e) {
+            Ui.error(this, e.getMessage());
+        }
+    }
+
+    private void extendSelected() {
+        if (!manager) {
+            return;
+        }
+        Fine fine = selectedFine();
+        if (fine == null) {
+            return;
+        }
+        if (fine.status() == FineStatus.PAID || fine.status() == FineStatus.WAIVED) {
+            Ui.error(this, "Only an unpaid or partially paid fine can be extended.");
+            return;
+        }
+        JTextField dateField = Ui.textField("yyyy-MM-dd");
+        dateField.setText(LocalDate.now().plusDays(7).toString());
+        JTextArea reason = new JTextArea(4, 32);
+        reason.setFont(Ui.font(Font.PLAIN, 13f));
+        reason.setLineWrap(true);
+        reason.setWrapStyleWord(true);
+        JPanel form = new JPanel(new java.awt.GridLayout(0, 1, 0, 8));
+        form.setOpaque(false);
+        form.add(new JLabel("New payment deadline"));
+        form.add(dateField);
+        form.add(new JLabel("Reason for the extension"));
+        form.add(new JScrollPane(reason));
+        int result = JOptionPane.showConfirmDialog(this, form,
+                "Extend payment deadline for fine #" + fine.id(),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            LocalDate newDeadline = LocalDate.parse(dateField.getText().trim());
+            FineDao.extendPaymentDeadline(fine.id(), user.id(), newDeadline, reason.getText());
+            refreshAll();
+        } catch (java.time.format.DateTimeParseException e) {
+            Ui.error(this, "Use yyyy-MM-dd for the new payment deadline.");
+        } catch (SQLException e) {
+            Ui.error(this, e.getMessage());
+        }
+    }
+
+    private void archiveSelected() {
+        Fine fine = selectedFine();
+        if (fine == null) {
+            return;
+        }
+        if (!Ui.confirm(this, "Archive fine #" + fine.id() + "? It will be preserved but hidden from active lists.")) {
+            return;
+        }
+        try {
+            FineDao.setArchived(fine.id(), true, user.id());
+            refresh();
+        } catch (SQLException e) {
+            Ui.error(this, e.getMessage());
+        }
+    }
+
+    private void restoreSelected() {
+        Fine fine = selectedFine();
+        if (fine == null) {
+            return;
+        }
+        if (!Ui.confirm(this, "Restore fine #" + fine.id() + "?")) {
+            return;
+        }
+        try {
+            FineDao.setArchived(fine.id(), false, user.id());
+            refresh();
         } catch (SQLException e) {
             Ui.error(this, e.getMessage());
         }

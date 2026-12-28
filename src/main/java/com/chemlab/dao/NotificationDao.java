@@ -10,6 +10,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -76,6 +78,8 @@ public final class NotificationDao {
         if (!includeArchived) {
             sql.append(" AND COALESCE(is_deleted, FALSE) = FALSE"
                     + " AND COALESCE(is_archived, FALSE) = FALSE");
+        } else {
+            sql.append(" AND COALESCE(is_archived, FALSE) = TRUE");
         }
         if (unreadOnly) {
             sql.append(" AND is_read = FALSE");
@@ -245,55 +249,85 @@ public final class NotificationDao {
     }
 
     public static void syncOverdueAlerts() throws SQLException {
-        try (Connection connection = Database.getConnection();
-             PreparedStatement statement = connection.prepareStatement("""
-                     SELECT transaction_id, transaction_no, borrower_id
-                     FROM borrow_transactions
-                     WHERE status IN ('BORROWED', 'PARTIALLY_RETURNED')
-                       AND expected_return_date IS NOT NULL
-                       AND expected_return_date < CURDATE()
-                       AND COALESCE(is_deleted, FALSE) = FALSE
-                       AND COALESCE(is_archived, FALSE) = FALSE
-                     """)) {
-            try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    int transactionId = rows.getInt("transaction_id");
-                    String number = rows.getString("transaction_no");
-                    int borrowerId = rows.getInt("borrower_id");
-                    alertIfStale(connection, borrowerId, "Overdue borrowing",
-                            number + " is past its expected return date. Please return the items.",
-                            "OVERDUE", transactionId);
-                }
-            }
-        }
+        syncOverdueNotifications();
     }
 
     public static void syncOverdueAlerts(int userId) throws SQLException {
         try (Connection connection = Database.getConnection()) {
             com.chemlab.model.Role role = Authorization.roleOf(connection, userId);
             if (role.isStaff()) {
-                syncOverdueAlerts();
+                syncOverdueNotifications();
             } else {
-                try (PreparedStatement statement = connection.prepareStatement("""
-                        SELECT transaction_id, transaction_no
-                        FROM borrow_transactions
-                        WHERE borrower_id = ?
-                          AND status IN ('BORROWED', 'PARTIALLY_RETURNED')
-                          AND expected_return_date IS NOT NULL
-                          AND expected_return_date < CURDATE()
-                          AND COALESCE(is_deleted, FALSE) = FALSE
-                          AND COALESCE(is_archived, FALSE) = FALSE
-                        """)) {
-                    statement.setInt(1, userId);
-                    try (ResultSet rows = statement.executeQuery()) {
-                        while (rows.next()) {
-                            alertIfStale(connection, userId, "Overdue borrowing",
-                                    rows.getString("transaction_no")
-                                            + " is past its expected return date. Please return the items.",
-                                    "OVERDUE", rows.getInt("transaction_id"));
+                syncOverdueNotifications(userId);
+            }
+        }
+    }
+
+    /** Generates daily overdue notifications for every overdue borrowing. */
+    public static void syncOverdueNotifications() throws SQLException {
+        syncOverdueNotifications(null);
+    }
+
+    public static void syncOverdueNotifications(int userId) throws SQLException {
+        syncOverdueNotifications(Integer.valueOf(userId));
+    }
+
+    private static void syncOverdueNotifications(Integer borrowerId) throws SQLException {
+        try (Connection connection = Database.getConnection()) {
+            StringBuilder sql = new StringBuilder("""
+                    SELECT t.transaction_id, t.transaction_no, t.borrower_id,
+                           t.expected_return_date
+                    FROM borrow_transactions t
+                    WHERE t.status IN ('BORROWED', 'PARTIALLY_RETURNED')
+                      AND t.expected_return_date IS NOT NULL
+                      AND t.expected_return_date <= CURDATE()
+                      AND COALESCE(t.is_deleted, FALSE) = FALSE
+                      AND COALESCE(t.is_archived, FALSE) = FALSE
+                    """);
+            if (borrowerId != null) {
+                sql.append(" AND t.borrower_id = ?");
+            }
+            sql.append(" ORDER BY t.transaction_id");
+            try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+                if (borrowerId != null) {
+                    statement.setInt(1, borrowerId);
+                }
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        int transactionId = rows.getInt("transaction_id");
+                        String number = rows.getString("transaction_no");
+                        int borrower = rows.getInt("borrower_id");
+                        LocalDate due = rows.getDate("expected_return_date").toLocalDate();
+                        long days = ChronoUnit.DAYS.between(due, LocalDate.now());
+                        if (days < 0) {
+                            days = 0;
                         }
+                        String items = apparatusNames(connection, transactionId);
+                        String message = number + " (transaction ID " + transactionId
+                                + ") is overdue. Borrowed item(s): " + items
+                                + ". Due date: " + due
+                                + ". Overdue by " + days + " day(s). Please return the items.";
+                        alertIfStale(connection, borrower, "Overdue borrowing", message,
+                                "OVERDUE", transactionId);
                     }
                 }
+            }
+        }
+    }
+
+    private static String apparatusNames(Connection connection, int transactionId)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT COALESCE(GROUP_CONCAT(DISTINCT a.name SEPARATOR ', '),
+                                'Borrowed apparatus')
+                FROM transaction_details d
+                LEFT JOIN apparatus_items a ON a.item_id = d.apparatus_item_id
+                WHERE d.transaction_id = ? AND d.item_type = 'APPARATUS'
+                """)) {
+            statement.setInt(1, transactionId);
+            try (ResultSet rows = statement.executeQuery()) {
+                String names = rows.next() ? rows.getString(1) : null;
+                return names == null || names.isBlank() ? "Borrowed apparatus" : names;
             }
         }
     }
@@ -311,7 +345,7 @@ public final class NotificationDao {
                 SELECT COUNT(*) FROM notifications
                 WHERE user_id = ? AND title = ?
                   AND ((? IS NULL AND transaction_id IS NULL) OR transaction_id = ?)
-                  AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
+                  AND DATE(created_at) >= CURDATE()
                 """)) {
             statement.setInt(1, userId);
             statement.setString(2, title);

@@ -1,22 +1,5 @@
 package com.chemlab.ui;
 
-import com.chemlab.dao.BorrowDao;
-import com.chemlab.dao.NotificationDao;
-import com.chemlab.model.BorrowStatus;
-import com.chemlab.model.Role;
-import com.chemlab.model.User;
-import com.chemlab.ui.theme.ThemeManager;
-
-import java.sql.SQLException;
-
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -29,11 +12,29 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+
+import com.chemlab.dao.BorrowDao;
+import com.chemlab.dao.NotificationDao;
+import com.chemlab.dao.TutorialDao;
+import com.chemlab.model.BorrowStatus;
+import com.chemlab.model.User;
+import com.chemlab.ui.theme.ThemeManager;
 
 /** Signed-in shell: sidebar navigation, page header and the module screens. */
 public final class MainFrame extends JFrame {
@@ -133,6 +134,9 @@ public final class MainFrame extends JFrame {
             }
         });
         updateIndicators();
+        if (!user.isStaff()) {
+            SwingUtilities.invokeLater(this::maybeShowBorrowerTutorial);
+        }
     }
 
     private JPanel buildSidebar(User user) {
@@ -253,6 +257,12 @@ public final class MainFrame extends JFrame {
         JButton refresh = Ui.iconButton(Icons.of(Icons.Glyph.REFRESH, Ui.MUTED, 16), "Refresh");
         refresh.addActionListener(event -> refreshCurrentModule());
         actions.add(refresh);
+        if (!user.isStaff()) {
+            JButton tutorial = Ui.secondary("Tutorial");
+            tutorial.addActionListener(event -> TutorialDialog.show(this, user,
+                    TutorialDao.BORROWER_TUTORIAL, TutorialDialog.borrowerSteps()));
+            actions.add(tutorial);
+        }
         header.add(actions, BorderLayout.EAST);
 
         JPanel main = new JPanel(new BorderLayout());
@@ -301,6 +311,18 @@ public final class MainFrame extends JFrame {
         if (module.panel() instanceof Refreshable refreshable) {
             refreshable.refresh();
         }
+    }
+
+    private void maybeShowBorrowerTutorial() {
+        try {
+            if (TutorialDao.isCompleted(user.id(), TutorialDao.BORROWER_TUTORIAL)) {
+                return;
+            }
+        } catch (SQLException ignored) {
+            return;
+        }
+        TutorialDialog.show(this, user, TutorialDao.BORROWER_TUTORIAL,
+                TutorialDialog.borrowerSteps());
     }
 
     private void updateIndicators() {

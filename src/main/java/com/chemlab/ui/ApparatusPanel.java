@@ -49,7 +49,7 @@ public final class ApparatusPanel extends JPanel implements Refreshable {
     private final DefaultTableModel model = Ui.readOnlyModel(COLUMNS);
     private final JTable table = Ui.table(model);
     private final Ui.SearchBox search = Ui.searchBox("Search by name, category or description");
-    private final JCheckBox showArchived = new JCheckBox("Show archived");
+    private final JCheckBox showArchived = new JCheckBox("Archived records");
     private final Ui.Pill countLabel = Ui.pill("0 records", Ui.MUTED, Ui.SLATE_TINT);
     private final JPanel body = new JPanel(new CardLayout());
     private final Map<Integer, ApparatusItem> loaded = new HashMap<>();
@@ -132,6 +132,26 @@ public final class ApparatusPanel extends JPanel implements Refreshable {
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
+
+        HoverPreview.install(table, viewRow -> {
+            int modelRow = table.convertRowIndexToModel(viewRow);
+            Object idValue = table.getModel().getValueAt(modelRow, 0);
+            if (!(idValue instanceof Integer id)) {
+                return null;
+            }
+            ApparatusItem item = loaded.get(id);
+            if (item == null) {
+                return null;
+            }
+            return "Item name: " + item.name()
+                    + "\nCategory: " + item.category()
+                    + "\nItem description: " + (item.description() == null || item.description().isBlank() ? "-" : item.description())
+                    + "\nTotal quantity: " + item.total()
+                    + "\nAvailable quantity: " + item.available()
+                    + "\nBorrowed quantity: " + item.borrowed()
+                    + "\nItem condition: " + item.condition().label()
+                    + "\nInventory status: " + (item.archived() ? "Archived" : "Active");
+        });
 
         body.setOpaque(false);
         body.add(Ui.scroll(table), "table");

@@ -1,6 +1,7 @@
 package com.chemlab.model;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /** One fine owed by a borrower, with live payment totals. */
@@ -20,7 +21,9 @@ public record Fine(
         LocalDateTime issuedAt,
         String assessedBy,
         Integer damageReportId,
-        String waiverReason) {
+        String waiverReason,
+        LocalDate paymentDeadline,
+        boolean archived) {
 
     public Fine {
         amount = amount == null ? BigDecimal.ZERO : amount;

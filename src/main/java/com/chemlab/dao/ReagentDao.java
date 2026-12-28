@@ -28,7 +28,7 @@ public final class ReagentDao {
                        expiration_date, min_stock_level, is_contaminated, storage_notes, is_archived
                 FROM reagents
                 WHERE\s""");
-        sql.append(includeArchived ? "1 = 1" : "is_archived = FALSE");
+        sql.append(includeArchived ? "is_archived = TRUE" : "is_archived = FALSE");
         boolean filtered = search != null && !search.isBlank();
         if (filtered) {
             sql.append(" AND (name LIKE ? ESCAPE '!' OR COALESCE(formula, '') LIKE ? ESCAPE '!'"
